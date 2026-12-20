@@ -176,6 +176,7 @@ export function GameTable({
   const [muted, setMuted] = useState(false);
   const [selectedTableIds, setSelectedTableIds] = useState<CardId[]>([]);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [victoryModalDismissed, setVictoryModalDismissed] = useState(false);
 
   const [activeDeal, setActiveDeal] = useState<ActiveDealAnimation | null>(null);
   const [caidaImpact, setCaidaImpact] = useState<ActiveCaidaImpact | null>(null);
@@ -209,6 +210,7 @@ export function GameTable({
   useEffect(() => {
     setSelectedTableIds([]);
     if (gameState.phase === 'echado') {
+      setVictoryModalDismissed(false);
       if (caidaTimerRef.current !== null) {
         window.clearTimeout(caidaTimerRef.current);
         caidaTimerRef.current = null;
@@ -556,8 +558,125 @@ export function GameTable({
     );
   }
 
+  const showVictoryModal =
+    gameState.phase === 'game_over' && !victoryModalDismissed;
+  const didMyTeamWin =
+    gameState.winner_team !== null && gameState.winner_team === myTeam;
+  const winningPlayers = players.filter(
+    (p) => p.team === gameState.winner_team
+  );
+  const wonByMariquera =
+    gameState.last_event?.type === 'game_won' &&
+    gameState.last_event.reason === 'mariquera';
+
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col justify-between px-3 py-2.5 sm:px-5 sm:py-4 gap-2.5">
+      {/* MODAL EMERGENTE DE VICTORIA ANTES DE CERRAR LA SALA */}
+      <AnimatePresence>
+        {showVictoryModal ? (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.78, y: 24 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+              className={`mahogany-frame w-full max-w-md rounded-3xl border-2 p-6 text-center shadow-2xl space-y-4 ${
+                didMyTeamWin
+                  ? 'border-amber-300 bg-[radial-gradient(circle_at_top,#1B5E3F_0%,#0C261B_100%)]'
+                  : 'border-amber-400/50 bg-[radial-gradient(circle_at_top,#262018_0%,#0E2219_100%)]'
+              }`}
+            >
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-amber-300/60 bg-amber-400/20 shadow-lg shadow-amber-400/20">
+                <Trophy className="h-9 w-9 text-amber-300" />
+              </div>
+
+              <div>
+                <span className="inline-block rounded-full bg-amber-400/20 px-3 py-0.5 text-[11px] font-black uppercase tracking-widest text-amber-300">
+                  {wonByMariquera
+                    ? '¡Mariquera! Mata Partida'
+                    : didMyTeamWin
+                      ? '¡Partida Ganada!'
+                      : 'Partida Finalizada'}
+                </span>
+                <h2 className="mt-2 font-display text-3xl font-black text-amber-50">
+                  ¡Ganó el Equipo {gameState.winner_team}!
+                </h2>
+                {winningPlayers.length > 0 ? (
+                  <p className="mt-1 text-xs font-semibold text-emerald-200/80">
+                    {winningPlayers.map((p) => p.nickname).join(' & ')}
+                  </p>
+                ) : null}
+              </div>
+
+              {/* Marcador final */}
+              <div className="grid grid-cols-2 gap-3 rounded-2xl border border-amber-400/25 bg-black/30 p-3">
+                <div
+                  className={`rounded-xl py-2 ${
+                    gameState.winner_team === 'A'
+                      ? 'bg-amber-400/20 ring-1 ring-amber-400/60'
+                      : ''
+                  }`}
+                >
+                  <p className="text-[10px] font-bold uppercase text-amber-300">
+                    Equipo A {myTeam === 'A' ? '(Tú)' : ''}
+                  </p>
+                  <p className="font-display text-2xl font-black text-amber-50">
+                    {gameState.scores.A}
+                  </p>
+                </div>
+                <div
+                  className={`rounded-xl py-2 ${
+                    gameState.winner_team === 'B'
+                      ? 'bg-sky-400/20 ring-1 ring-sky-400/60'
+                      : ''
+                  }`}
+                >
+                  <p className="text-[10px] font-bold uppercase text-sky-300">
+                    Equipo B {myTeam === 'B' ? '(Tú)' : ''}
+                  </p>
+                  <p className="font-display text-2xl font-black text-amber-50">
+                    {gameState.scores.B}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void (isHost ? onCloseRoom() : onLeaveRoom())
+                  }
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 px-4 py-3 text-sm font-black text-[#1E1305] shadow-lg hover:brightness-105 cursor-pointer"
+                >
+                  {isHost ? (
+                    <>
+                      <Power className="h-4 w-4" />
+                      Cerrar sala y salir
+                    </>
+                  ) : (
+                    <>
+                      <Home className="h-4 w-4" />
+                      Salir al inicio
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVictoryModalDismissed(true)}
+                  className="rounded-2xl border border-amber-200/25 bg-white/5 px-4 py-3 text-xs font-bold text-amber-100 hover:bg-white/10 cursor-pointer"
+                >
+                  Ver mesa
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
       {/* 1. MARCADOR FLOTANTE SUPERIOR */}
       <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-[#0C261B]/92 px-3.5 py-2 shadow-lg backdrop-blur-md">
         <div className="flex items-center gap-2.5">
