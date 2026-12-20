@@ -266,9 +266,10 @@ export function verifyDeclaredCanto(
 
 /**
  * Construye una declaración de canto al inicio del reparto de 3 cartas.
- * - Si `action === 'pass'`, registra que pasó (incluso si tenía canto y decidió callarlo estratégicamente).
- * - En Modo Automático: si no se especifica `declaredType`, toma `detectBestCanto`.
- * - En Modo Manual: evalúa estrictamente lo que el jugador cantó (`'ronda'`, `'patrulla'`, etc.) contra su mano real.
+ * - En Modo Automático: si el jugador posee un canto en su mano, lo declara obligatoriamente
+ *   (no se permite saltarse ni callar un canto disponible); si no tiene canto, pasa.
+ * - En Modo Manual: evalúa estrictamente lo que el jugador cantó (`'ronda'`, `'patrulla'`, etc.) contra su mano real,
+ *   o registra `'pass'` si indicó no tener canto.
  */
 export function createPlayerCantoDeclaration(params: {
   readonly seat: SeatIndex;
@@ -280,6 +281,31 @@ export function createPlayerCantoDeclaration(params: {
   const { seat, hand, action, declaredType, settings } = params;
   const team = getTeamForSeat(seat);
 
+  if (settings.playStyle === 'automatic') {
+    const best = detectBestCanto(hand, settings);
+    if (!best) {
+      return {
+        seat,
+        team,
+        action: 'pass',
+        spokenFamily: null,
+        declaredType: null,
+        isValid: false,
+        evaluatedCanto: null,
+      };
+    }
+
+    return {
+      seat,
+      team,
+      action: 'declare',
+      spokenFamily: getSpokenFamilyForCantoType(best.type),
+      declaredType: best.type,
+      isValid: true,
+      evaluatedCanto: best,
+    };
+  }
+
   if (action === 'pass') {
     return {
       seat,
@@ -289,19 +315,6 @@ export function createPlayerCantoDeclaration(params: {
       declaredType: null,
       isValid: false,
       evaluatedCanto: null,
-    };
-  }
-
-  if (settings.playStyle === 'automatic' && !declaredType) {
-    const best = detectBestCanto(hand, settings);
-    return {
-      seat,
-      team,
-      action: 'declare',
-      spokenFamily: best ? getSpokenFamilyForCantoType(best.type) : null,
-      declaredType: best?.type ?? null,
-      isValid: best !== null,
-      evaluatedCanto: best,
     };
   }
 

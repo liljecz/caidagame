@@ -916,4 +916,23 @@ describe('6. Modo Manual Tradicional Venezolano (Piedras y Palitos, Robo de Mesa
     expect(state.phase).toBe('cantos');
     expect(state.dealNumber).toBe(2);
   });
+
+  it('no permite saltarse un canto en Modo Automático cuando el jugador sí tiene canto en su mano', () => {
+    const autoSettings = createDefaultRoomSettings('automatic');
+    const decl = createPlayerCantoDeclaration({
+      seat: 1,
+      hand: [
+        createCard('oros', 6),
+        createCard('copas', 7),
+        createCard('espadas', 10),
+      ],
+      action: 'pass',
+      settings: autoSettings,
+    });
+
+    expect(decl.action).toBe('declare');
+    expect(decl.spokenFamily).toBe('patrulla');
+    expect(decl.isValid).toBe(true);
+    expect(decl.evaluatedCanto?.points).toBe(6);
+  });
 });

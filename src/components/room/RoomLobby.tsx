@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getPlayerCount, type RoomSettings, type SeatIndex } from '@/lib/game-engine';
 import type { RoomPlayerRow, RoomRow } from '@/lib/supabase';
+import { TableCharacter } from '@/components/game/TableCharacter';
 
 interface RoomLobbyProps {
   readonly room: RoomRow;
@@ -222,13 +223,17 @@ export function RoomLobby({
 
                 {occupant ? (
                   <div className="mt-2.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2 font-bold text-amber-50">
+                    <div className="flex items-center gap-2">
+                      <TableCharacter
+                        seat={seat}
+                        nickname={occupant.nickname}
+                        team={occupant.team}
+                        isMe={occupant.user_id === currentUserId}
+                        isDealer={seat === 0}
+                        compact
+                      />
                       {occupant.user_id === room.host_id ? (
-                        <Crown className="h-4 w-4 text-amber-400" />
-                      ) : null}
-                      <span>{occupant.nickname}</span>
-                      {occupant.user_id === currentUserId ? (
-                        <span className="text-xs text-emerald-300/80">(Tú)</span>
+                        <Crown className="h-4 w-4 text-amber-400 shrink-0" />
                       ) : null}
                     </div>
                     <span

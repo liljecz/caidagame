@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   Clock,
-  Crown,
   Hand,
   Home,
   Layers,
@@ -19,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   detectBestCanto,
+  getPlayerCount,
   getSpokenFamilyForCantoType,
   type Card,
   type CardId,
@@ -42,6 +42,16 @@ import {
 } from '@/lib/audio/sounds';
 import { SpanishCard } from '@/components/cards/SpanishCard';
 import { PiedrasPalitosPanel } from '@/components/game/PiedrasPalitosPanel';
+import { TableCharacter } from '@/components/game/TableCharacter';
+import {
+  DealingOverlay,
+  type ActiveDealAnimation,
+  type SeatPositionSlot,
+} from '@/components/game/DealingOverlay';
+import {
+  CaidaImpactOverlay,
+  type ActiveCaidaImpact,
+} from '@/components/game/CaidaImpactOverlay';
 
 interface GameTableProps {
   readonly room: RoomRow;
@@ -54,22 +64,92 @@ interface GameTableProps {
 }
 
 const SPOKEN_LABELS: Record<SpokenCantoFamily, string> = {
-  ronda: 'Ronda',
-  flor: 'Flor',
-  tricia: 'Trivilín',
-  patrulla: 'Patrulla',
-  vigia: 'Vigía',
-  registro: 'Registro',
+  ronda: '¡Ronda!',
+  flor: '¡Flor!',
+  tricia: '¡Trivilín!',
+  patrulla: '¡Patrulla!',
+  vigia: '¡Vigía!',
+  registro: '¡Registro!',
   mariquera: '¡Mariquera!',
 };
 
-const REACTIONS: readonly { readonly id: BroadcastReactionType; readonly emoji: string; readonly label: string }[] = [
+const REACTIONS: readonly {
+  readonly id: BroadcastReactionType;
+  readonly emoji: string;
+  readonly label: string;
+}[] = [
   { id: 'fuego', emoji: '🔥', label: 'Candela' },
   { id: 'arepa', emoji: '🫓', label: 'Arepa' },
   { id: 'zapato', emoji: '👟', label: 'Zapato' },
   { id: 'risa', emoji: '😂', label: 'Risa' },
   { id: 'aplauso', emoji: '👏', label: 'Buena' },
 ];
+
+const ENTRY_VECTOR_BY_SLOT: Record<
+  SeatPositionSlot,
+  { readonly x: number; readonly y: number; readonly rotate: number }
+> = {
+  bottom: { x: 0, y: 120, rotate: -6 },
+  top: { x: 0, y: -120, rotate: 8 },
+  left: { x: -150, y: -15, rotate: -14 },
+  right: { x: 150, y: -15, rotate: 14 },
+};
+
+/**
+ * Ubica espacialmente cualquier asiento respecto al jugador local alrededor de la mesa:
+ * - En 2p: yo = bottom, rival = top.
+ * - En 4p: yo = bottom, derecha ((my+1)%4) = right, compañero ((my+2)%4) = top, izquierda ((my+3)%4) = left.
+ */
+function getSlotForSeat(
+  targetSeat: SeatIndex,
+  mySeat: SeatIndex,
+  playerCount: 2 | 4
+): SeatPositionSlot {
+  if (targetSeat === mySeat) return 'bottom';
+  if (playerCount === 2) return 'top';
+
+  const rel = (targetSeat - mySeat + 4) % 4;
+  if (rel === 1) return 'right';
+  if (rel === 2) return 'top';
+  return 'left';
+}
+
+/**
+ * Calcula cuántas cartas quedan exactamente en la mano de cada asiento durante el reparto actual
+ * usando únicamente información pública de turnos y el tamaño de mi propia mano.
+ */
+function estimateSeatHandCount(params: {
+  readonly targetSeat: SeatIndex;
+  readonly mySeat: SeatIndex;
+  readonly myHandLength: number;
+  readonly gameState: GameStateRow;
+  readonly playerCount: 2 | 4;
+}): number {
+  const { targetSeat, mySeat, myHandLength, gameState, playerCount } = params;
+  if (targetSeat === mySeat) return myHandLength;
+  if (
+    gameState.phase === 'echado' ||
+    gameState.phase === 'round_end' ||
+    gameState.phase === 'game_over'
+  ) {
+    return 0;
+  }
+  if (gameState.phase === 'cantos') {
+    return 3;
+  }
+
+  const manoSeat = ((gameState.dealer_seat + 1) % playerCount) as SeatIndex;
+  const dist = (s: SeatIndex) => (s - manoSeat + playerCount) % playerCount;
+  const curDist = dist(gameState.current_turn_seat);
+  const myDist = dist(mySeat);
+  const iAlreadyPlayedThisTrick = myDist < curDist;
+  const trickIdx = iAlreadyPlayedThisTrick
+    ? Math.max(0, 2 - myHandLength)
+    : Math.max(0, 3 - myHandLength);
+
+  const targetPlayedThisTrick = dist(targetSeat) < curDist ? 1 : 0;
+  return Math.max(0, Math.min(3, 3 - trickIdx - targetPlayedThisTrick));
+}
 
 export function GameTable({
   room,
@@ -86,21 +166,101 @@ export function GameTable({
   const [selectedTableIds, setSelectedTableIds] = useState<CardId[]>([]);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
 
+  const [activeDeal, setActiveDeal] = useState<ActiveDealAnimation | null>(null);
+  const [caidaImpact, setCaidaImpact] = useState<ActiveCaidaImpact | null>(null);
+  const [tableShakeKey, setTableShakeKey] = useState(0);
+  const [celebratingSeat, setCelebratingSeat] = useState<SeatIndex | null>(null);
+
+  const prevDealNumberRef = useRef<number>(gameState.deal_number);
+  const prevTurnNumberRef = useRef<number>(gameState.turn_number);
+
   const me = players.find((p) => p.user_id === currentUserId);
   const mySeat: SeatIndex = me?.seat ?? 0;
   const myTeam = me?.team ?? 'A';
   const isHost = room.host_id === currentUserId;
   const isManual = room.settings.playStyle === 'manual';
+  const playerCount = getPlayerCount(room.mode);
 
-  // Limpia selección manual cuando cambia el turno o la mesa
+  // Limpia selección manual cuando cambia el turno o la fase
   useEffect(() => {
     setSelectedTableIds([]);
   }, [gameState.turn_number, gameState.phase]);
 
+  // Dispara animación de reparto de cartas en mesa y a los jugadores cuando avanza deal_number
+  useEffect(() => {
+    if (
+      gameState.deal_number > 0 &&
+      gameState.deal_number !== prevDealNumberRef.current
+    ) {
+      const wasInitialEchado =
+        prevDealNumberRef.current === 0 && gameState.deal_number === 1;
+      prevDealNumberRef.current = gameState.deal_number;
+
+      const dealerSlot = getSlotForSeat(
+        gameState.dealer_seat,
+        mySeat,
+        playerCount
+      );
+      const orderedSlots: SeatPositionSlot[] = [];
+      for (let offset = 1; offset <= playerCount; offset += 1) {
+        const s = ((gameState.dealer_seat + offset) % playerCount) as SeatIndex;
+        orderedSlots.push(getSlotForSeat(s, mySeat, playerCount));
+      }
+
+      const anim: ActiveDealAnimation = {
+        id: `deal-${gameState.deal_number}-${Date.now()}`,
+        includeTableEchado: wasInitialEchado,
+        dealerSlot,
+        targetSlots: orderedSlots,
+      };
+      setActiveDeal(anim);
+
+      const durationMs = wasInitialEchado ? 1500 : 1150;
+      const timer = window.setTimeout(() => {
+        setActiveDeal((curr) => (curr?.id === anim.id ? null : curr));
+      }, durationMs);
+      return () => window.clearTimeout(timer);
+    }
+    prevDealNumberRef.current = gameState.deal_number;
+    return undefined;
+  }, [gameState.deal_number, gameState.dealer_seat, mySeat, playerCount]);
+
+  // Dispara animación explosiva y sacudida del tapete cuando ocurre una ¡CAÍDA!
+  useEffect(() => {
+    if (gameState.turn_number !== prevTurnNumberRef.current) {
+      prevTurnNumberRef.current = gameState.turn_number;
+      const ev = gameState.last_event;
+      if (ev && ev.type === 'card_played' && ev.wasCaida) {
+        const impact: ActiveCaidaImpact = {
+          id: `caida-${gameState.turn_number}-${Date.now()}`,
+          card: ev.card,
+          points: ev.points,
+          tier: ev.visualTier ?? 'emerald',
+          isCaidaCorrida: ev.isCaidaCorrida,
+          wasLimpia: ev.wasLimpia,
+        };
+        setCaidaImpact(impact);
+        setTableShakeKey((k) => k + 1);
+        setCelebratingSeat(ev.seat);
+
+        const timer = window.setTimeout(() => {
+          setCaidaImpact((curr) => (curr?.id === impact.id ? null : curr));
+          setCelebratingSeat(null);
+        }, 1650);
+        return () => window.clearTimeout(timer);
+      }
+    }
+    return undefined;
+  }, [gameState.turn_number, gameState.last_event]);
+
   // Temporizador visual de turno
   useEffect(() => {
     const limit = room.settings.turnTimeoutSeconds;
-    if (!limit || gameState.phase === 'round_end' || gameState.phase === 'game_over') {
+    if (
+      !limit ||
+      gameState.phase === 'round_end' ||
+      gameState.phase === 'game_over'
+    ) {
       setSecondsLeft(null);
       return;
     }
@@ -113,7 +273,11 @@ export function GameTable({
     updateTimer();
     const id = window.setInterval(updateTimer, 1000);
     return () => window.clearInterval(id);
-  }, [gameState.turn_started_at, gameState.phase, room.settings.turnTimeoutSeconds]);
+  }, [
+    gameState.turn_started_at,
+    gameState.phase,
+    room.settings.turnTimeoutSeconds,
+  ]);
 
   // Detector de canto SOLO en Modo Automático y SOLO sobre la mano propia
   const myAutoCanto = useMemo(() => {
@@ -130,13 +294,63 @@ export function GameTable({
   const isMyPlayTurn =
     gameState.phase === 'playing' && gameState.current_turn_seat === mySeat;
 
-  const otherPlayers = useMemo(
-    () => players.filter((p) => p.seat !== mySeat),
-    [players, mySeat]
+  const postGameAction = useCallback(
+    async (url: string, payload: Record<string, unknown>) => {
+      setBusy(true);
+      setErrorMsg(null);
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error ?? 'Acción no permitida.');
+        }
+        await onRefresh();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Error de red.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onRefresh]
   );
 
+  const handleCanto = useCallback(
+    async (action: 'pass' | 'declare', declaredType?: DeclarableCantoInput) => {
+      if (action === 'declare') playCantoSound();
+      await postGameAction('/api/game/canto', {
+        roomId: room.id,
+        action,
+        declaredType: declaredType ?? null,
+      });
+    },
+    [postGameAction, room.id]
+  );
+
+  // En Modo Automático: si NO tienes canto en mano, avanza dinámicamente sin hacerte perder tiempo
+  useEffect(() => {
+    if (
+      !isManual &&
+      isMyCantoTurn &&
+      myHand.length === 3 &&
+      myAutoCanto === null &&
+      !busy &&
+      activeDeal === null
+    ) {
+      const timer = window.setTimeout(() => {
+        void handleCanto('pass');
+      }, 550);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [isManual, isMyCantoTurn, myHand.length, myAutoCanto, busy, activeDeal, handleCanto]);
+
   const forgottenIdSet = useMemo(
-    () => new Set<CardId>(gameState.manual_public_state?.forgottenCardIds ?? []),
+    () =>
+      new Set<CardId>(gameState.manual_public_state?.forgottenCardIds ?? []),
     [gameState.manual_public_state?.forgottenCardIds]
   );
 
@@ -160,44 +374,11 @@ export function GameTable({
     );
   }
 
-  async function postGameAction(url: string, payload: Record<string, unknown>) {
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error ?? 'Acción no permitida.');
-      }
-      await onRefresh();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error de red.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleEchado(direction: EchadoDirection) {
     playCardSnapSound();
     await postGameAction('/api/game/echado', {
       roomId: room.id,
       direction,
-    });
-  }
-
-  async function handleCanto(
-    action: 'pass' | 'declare',
-    declaredType?: DeclarableCantoInput
-  ) {
-    if (action === 'declare') playCantoSound();
-    await postGameAction('/api/game/canto', {
-      roomId: room.id,
-      action,
-      declaredType: declaredType ?? null,
     });
   }
 
@@ -248,6 +429,33 @@ export function GameTable({
       : gameState.current_turn_seat;
   const activePlayer = players.find((p) => p.seat === activeSeat);
 
+  function getSpokenBubbleForSeat(seat: SeatIndex): string | null {
+    const ann = gameState.round_cantos.find((c) => c.seat === seat);
+    if (!ann) return null;
+    if (ann.action === 'declare' && ann.spokenFamily) {
+      return SPOKEN_LABELS[ann.spokenFamily];
+    }
+    if (gameState.phase === 'cantos') {
+      return 'Paso';
+    }
+    return null;
+  }
+
+  // Jugadores posicionados alrededor de la mesa (left, top, right)
+  const seatBySlot = useMemo(() => {
+    const map: Partial<Record<SeatPositionSlot, RoomPlayerRow>> = {};
+    for (const p of players) {
+      const slot = getSlotForSeat(p.seat, mySeat, playerCount);
+      map[slot] = p;
+    }
+    return map;
+  }, [players, mySeat, playerCount]);
+
+  // Dirección de entrada de la última carta lanzada a la mesa
+  const lastPlayedSlot: SeatPositionSlot = gameState.last_played_card
+    ? getSlotForSeat(gameState.last_played_card.seat, mySeat, playerCount)
+    : getSlotForSeat(gameState.dealer_seat, mySeat, playerCount);
+
   const manualBlindCantoButtons: readonly {
     readonly id: DeclarableCantoInput;
     readonly label: string;
@@ -264,11 +472,53 @@ export function GameTable({
       : []),
   ];
 
+  function renderRemoteSeat(slot: 'left' | 'top' | 'right') {
+    const p = seatBySlot[slot];
+    if (!p) return null;
+    const isTurn =
+      activeSeat === p.seat &&
+      gameState.phase !== 'round_end' &&
+      gameState.phase !== 'game_over';
+    const isDealer = gameState.dealer_seat === p.seat;
+    const cardsInHand = estimateSeatHandCount({
+      targetSeat: p.seat,
+      mySeat,
+      myHandLength: myHand.length,
+      gameState,
+      playerCount,
+    });
+
+    return (
+      <div
+        className={`rounded-2xl border px-3 py-2 backdrop-blur-sm transition ${
+          isTurn
+            ? 'border-amber-400 bg-amber-400/15 shadow-lg shadow-amber-500/15'
+            : 'border-emerald-200/15 bg-[#092016]/80'
+        }`}
+      >
+        <TableCharacter
+          seat={p.seat}
+          nickname={p.nickname}
+          team={p.team}
+          isDealer={isDealer}
+          isDealingNow={
+            isDealer && (activeDeal !== null || gameState.phase === 'echado')
+          }
+          isActiveTurn={isTurn}
+          cardCount={cardsInHand}
+          spokenAnnouncement={getSpokenBubbleForSeat(p.seat)}
+          celebratingCaida={celebratingSeat === p.seat}
+          compact
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-between px-3 py-3 sm:px-5 sm:py-4 gap-3">
+    <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col justify-between px-3 py-2.5 sm:px-5 sm:py-4 gap-2.5">
       {/* 1. MARCADOR FLOTANTE SUPERIOR */}
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-[#0C261B]/90 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
-        <div className="flex items-center gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-[#0C261B]/92 px-3.5 py-2 shadow-lg backdrop-blur-md">
+        <div className="flex items-center gap-2.5">
           <div
             className={`rounded-xl px-3 py-1 text-center ${
               myTeam === 'A'
@@ -290,7 +540,9 @@ export function GameTable({
             </p>
           </div>
 
-          <span className="font-display text-sm font-black text-amber-400/60">VS</span>
+          <span className="font-display text-xs font-black text-amber-400/60">
+            VS
+          </span>
 
           <div
             className={`rounded-xl px-3 py-1 text-center ${
@@ -315,8 +567,8 @@ export function GameTable({
         </div>
 
         <div className="flex items-center gap-2 text-xs font-bold">
-          <span className="inline-flex items-center gap-1 rounded-xl bg-black/30 px-2.5 py-1.5 text-emerald-100">
-            <Layers className="h-3.5 w-3.5 text-amber-300" />
+          <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/25 bg-[#19110A]/80 px-2.5 py-1.5 text-amber-100">
+            <Layers className="h-3.5 w-3.5 text-amber-400" />
             Mazo: {gameState.deck_remaining_count}
           </span>
           {secondsLeft !== null ? (
@@ -337,89 +589,78 @@ export function GameTable({
             aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
             className="rounded-xl border border-amber-400/20 bg-black/25 p-2 text-amber-200 hover:bg-white/10 cursor-pointer"
           >
-            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            {muted ? (
+              <VolumeX className="h-4 w-4" />
+            ) : (
+              <Volume2 className="h-4 w-4" />
+            )}
           </button>
         </div>
       </header>
 
-      {/* 2. RIVALES / COMPAÑERO Y ANUNCIOS PÚBLICOS DE CANTOS (PARA CONTEO DE CARTAS) */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        {otherPlayers.map((p) => {
-          const isTurn = activeSeat === p.seat && gameState.phase !== 'round_end' && gameState.phase !== 'game_over';
-          const cantoAnn = gameState.round_cantos.find((c) => c.seat === p.seat);
-
-          return (
-            <div
-              key={p.id}
-              className={`flex items-center justify-between rounded-2xl border px-3 py-2 transition ${
-                isTurn
-                  ? 'border-amber-400 bg-amber-400/15 ring-1 ring-amber-400/60'
-                  : 'border-emerald-200/15 bg-black/25'
-              }`}
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      p.team === 'A' ? 'bg-amber-400' : 'bg-sky-400'
-                    }`}
-                  />
-                  <span className="truncate text-sm font-bold text-amber-50">
-                    {p.nickname}
-                  </span>
-                  {gameState.dealer_seat === p.seat ? (
-                    <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-300">
-                      Reparte
-                    </span>
-                  ) : null}
-                </div>
-                <div className="mt-1 flex items-center gap-1.5">
-                  {cantoAnn ? (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                        cantoAnn.action === 'declare' && cantoAnn.spokenFamily
-                          ? 'bg-amber-400/25 text-amber-200'
-                          : 'bg-white/10 text-emerald-200/65'
-                      }`}
-                    >
-                      {cantoAnn.action === 'declare' && cantoAnn.spokenFamily
-                        ? `Cantó ${SPOKEN_LABELS[cantoAnn.spokenFamily]}`
-                        : 'Pasó canto'}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-emerald-200/50">
-                      Equipo {p.team}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex -space-x-6 scale-75 origin-right">
-                <SpanishCard faceDown size="xs" />
-                <SpanishCard faceDown size="xs" />
-              </div>
-            </div>
-          );
-        })}
+      {/* 2. ARCO DE PERSONAJES EN LA MESA (Izquierda · Frente · Derecha) */}
+      <section className="flex flex-wrap items-center justify-center gap-2 sm:justify-between">
+        {playerCount === 4 ? renderRemoteSeat('left') : <div className="hidden sm:block" />}
+        <div className="flex justify-center">{renderRemoteSeat('top')}</div>
+        {playerCount === 4 ? renderRemoteSeat('right') : <div className="hidden sm:block" />}
       </section>
 
-      {/* 3. TAPETE CENTRAL DE LA MESA */}
-      <section className="relative flex flex-1 flex-col items-center justify-center rounded-3xl border border-amber-400/20 bg-black/20 p-4 sm:p-6 min-h-[230px]">
+      {/* 3. TAPETE OVALADO DE CAOBA Y PAÑO ESMERALDA (CON ANIMACIÓN DE REPARTO Y CAÍDAS) */}
+      <motion.section
+        key={`shake-${tableShakeKey}`}
+        animate={
+          tableShakeKey > 0
+            ? {
+                x: [0, -10, 10, -7, 7, -3, 0],
+                y: [0, 5, -5, 3, -3, 0],
+              }
+            : { x: 0, y: 0 }
+        }
+        transition={{ duration: 0.42 }}
+        className="mahogany-frame relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-[40px] border-[6px] border-[#3A1F13] bg-[radial-gradient(ellipse_at_center,#17583B_0%,#0E3B27_65%,#082518_100%)] p-4 sm:p-6 min-h-[250px]"
+      >
+        {/* Filete interior dorado de mesa de club venezolano */}
+        <div className="pointer-events-none absolute inset-2.5 rounded-[32px] border border-amber-400/25" />
+
+        {/* Coreografía de cartas volando desde el Repartidor */}
+        <DealingOverlay deal={activeDeal} />
+
+        {/* Explosión visual en el centro del tapete cuando hay ¡CAÍDA! */}
+        <CaidaImpactOverlay impact={caidaImpact} />
+
+        {/* Mazo físico apilado a un costado del tapete */}
+        {gameState.deck_remaining_count > 0 ? (
+          <div
+            title={`${gameState.deck_remaining_count} cartas en el mazo del Repartidor`}
+            className="pointer-events-none absolute left-4 top-4 hidden sm:flex flex-col items-center"
+          >
+            <div className="relative">
+              <div className="absolute -top-1 -left-1">
+                <SpanishCard faceDown size="xs" />
+              </div>
+              <SpanishCard faceDown size="xs" />
+            </div>
+            <span className="mt-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
+              {gameState.deck_remaining_count}
+            </span>
+          </div>
+        ) : null}
+
         {/* Indicador de estado / turno */}
-        <div className="mb-4 flex flex-wrap items-center justify-center gap-2">
-          <span className="rounded-full border border-amber-400/30 bg-[#0B2318]/90 px-3.5 py-1 text-xs font-bold text-amber-200">
+        <div className="relative z-10 mb-4 flex flex-wrap items-center justify-center gap-2">
+          <span className="rounded-full border border-amber-400/35 bg-[#081F15]/90 px-4 py-1 text-xs font-extrabold text-amber-200 shadow">
             {gameState.phase === 'echado'
               ? isMyEchadoTurn
-                ? '¡Tu turno! Canta el Echado inicial'
-                : `Esperando echado de ${activePlayer?.nickname ?? 'Mano'}...`
+                ? '¡Eres mano! Elige cómo echar la mesa'
+                : `${activePlayer?.nickname ?? 'Mano'} está cantando el echado...`
               : gameState.phase === 'cantos'
                 ? isMyCantoTurn
-                  ? `Reparto #${gameState.deal_number} · ¡Tu turno para cantar o pasar!`
-                  : `Reparto #${gameState.deal_number} · Cantando ${activePlayer?.nickname ?? ''}...`
+                  ? `Reparto #${gameState.deal_number} · ¡Declara tu canto!`
+                  : `Reparto #${gameState.deal_number} · Turno de canto de ${activePlayer?.nickname ?? ''}...`
                 : gameState.phase === 'playing'
                   ? isMyPlayTurn
-                    ? '¡Es tu turno! Lanza una carta'
-                    : `Turno de ${activePlayer?.nickname ?? ''}...`
+                    ? '¡Tu turno! Toca una carta de tu mano para lanzarla'
+                    : `Jugando ${activePlayer?.nickname ?? ''}...`
                   : gameState.phase === 'round_end'
                     ? 'Fin del mazo — Conteo de cartas completado'
                     : `¡Partida terminada! Ganó el Equipo ${gameState.winner_team}`}
@@ -428,7 +669,7 @@ export function GameTable({
 
         {/* Acciones especiales Modo Manual en mesa (Robar carta olvidada / Mal dan) */}
         {isManual && (forgottenIdSet.size > 0 || canClaimMalDan) ? (
-          <div className="mb-3 flex flex-wrap justify-center gap-2">
+          <div className="relative z-20 mb-3 flex flex-wrap justify-center gap-2">
             {forgottenIdSet.size > 0 ? (
               <button
                 type="button"
@@ -457,9 +698,9 @@ export function GameTable({
         {/* Cartas sobre el tapete */}
         {gameState.phase === 'echado' ? (
           isMyEchadoTurn ? (
-            <div className="flex flex-col items-center gap-3">
-              <p className="text-sm text-emerald-100/85">
-                ¿Cómo echamos las 4 cartas iniciales?
+            <div className="relative z-10 flex flex-col items-center gap-3">
+              <p className="text-sm font-semibold text-emerald-100/90">
+                El Repartidor tiene el mazo listo. ¿Cómo las echa?
               </p>
               <div className="flex gap-3">
                 <button
@@ -481,7 +722,7 @@ export function GameTable({
               </div>
             </div>
           ) : (
-            <div className="flex gap-2 opacity-60">
+            <div className="relative z-10 flex items-center gap-2 opacity-80">
               <SpanishCard faceDown size="sm" />
               <SpanishCard faceDown size="sm" />
               <SpanishCard faceDown size="sm" />
@@ -489,17 +730,17 @@ export function GameTable({
             </div>
           )
         ) : (
-          <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
+          <div className="relative z-10 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
             <AnimatePresence mode="popLayout">
               {gameState.table_cards.length === 0 ? (
-                <motion.p
+                <motion.div
                   key="mesa-limpia"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="rounded-2xl border border-dashed border-amber-300/25 px-6 py-8 text-sm font-semibold text-emerald-200/55"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="rounded-2xl border border-dashed border-amber-300/35 bg-black/15 px-6 py-7 text-sm font-bold text-amber-200/70"
                 >
-                  Tapete vacío (Mesa limpia)
-                </motion.p>
+                  ✨ Tapete limpio ✨
+                </motion.div>
               ) : (
                 gameState.table_cards.map((card) => {
                   const isLastPlayed =
@@ -514,6 +755,17 @@ export function GameTable({
                       layoutId={`card-${card.id}`}
                       card={card}
                       size="md"
+                      entryFrom={
+                        isLastPlayed
+                          ? ENTRY_VECTOR_BY_SLOT[lastPlayedSlot]
+                          : ENTRY_VECTOR_BY_SLOT[
+                              getSlotForSeat(
+                                gameState.dealer_seat,
+                                mySeat,
+                                playerCount
+                              )
+                            ]
+                      }
                       highlighted={Boolean(isLastPlayed)}
                       stealable={isStealable}
                       selected={isSelectedManual}
@@ -531,16 +783,16 @@ export function GameTable({
         )}
 
         {isManual && isMyPlayTurn && gameState.table_cards.length > 0 ? (
-          <p className="mt-3 text-[11px] font-medium text-amber-200/80 text-center">
+          <p className="relative z-10 mt-3 text-[11px] font-medium text-amber-200/85 text-center">
             Modo Tradicional: toca primero las cartas de la mesa que quieras recoger (escalera 7→10) y luego toca la carta de tu mano.
           </p>
         ) : null}
 
         {/* Panel Fin de Mazo o Victoria */}
         {gameState.phase === 'round_end' ? (
-          <div className="mt-5 flex flex-col items-center gap-3 rounded-2xl border border-amber-400/35 bg-[#0D2B1E]/95 p-4 text-center">
+          <div className="relative z-20 mt-5 flex flex-col items-center gap-3 rounded-2xl border border-amber-400/40 bg-[#0D2B1E]/95 p-4 text-center shadow-xl">
             <p className="font-display text-lg font-bold text-amber-200">
-              Conteo del mazo: Equipo A ({gameState.captured_counts.A}) vs Equipo B ({gameState.captured_counts.B})
+              Carteo final: Equipo A ({gameState.captured_counts.A}) vs Equipo B ({gameState.captured_counts.B})
             </p>
             {isHost ? (
               <button
@@ -561,7 +813,7 @@ export function GameTable({
         ) : null}
 
         {gameState.phase === 'game_over' ? (
-          <div className="mt-5 flex flex-col items-center gap-3 rounded-2xl border-2 border-amber-400 bg-[#152E21]/95 px-6 py-5 text-center shadow-2xl">
+          <div className="relative z-20 mt-5 flex flex-col items-center gap-3 rounded-2xl border-2 border-amber-400 bg-[#152E21]/95 px-6 py-5 text-center shadow-2xl">
             <Trophy className="h-10 w-10 text-amber-400" />
             <h2 className="font-display text-2xl font-black text-amber-100">
               ¡Victoria del Equipo {gameState.winner_team}!
@@ -578,11 +830,11 @@ export function GameTable({
             </Link>
           </div>
         ) : null}
-      </section>
+      </motion.section>
 
-      {/* 4. CONTROLES DE CANTOS (SIEMPRE AL INICIO DE CADA REPARTO DE 3 CARTAS) */}
+      {/* 4. CONTROLES DE CANTOS (EN AUTOMÁTICO: SIN OPCIÓN DE SALTARSE CANTO CUANDO LO TIENES) */}
       {isMyCantoTurn ? (
-        <section className="rounded-2xl border-2 border-amber-400/60 bg-[#133223]/95 p-3.5 shadow-xl space-y-2.5">
+        <section className="rounded-2xl border-2 border-amber-400/65 bg-[#133223]/95 p-3.5 shadow-xl space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
               <Megaphone className="h-4 w-4" />
@@ -591,32 +843,33 @@ export function GameTable({
             <span className="text-[11px] text-emerald-100/75">
               {isManual
                 ? 'Canto a ciegas (sin pistas)'
-                : 'Se anuncia antes de la 1ra carta'}
+                : 'Declaración obligatoria al inicio del reparto'}
             </span>
           </div>
 
           {!isManual ? (
-            <div className="flex flex-wrap gap-2.5">
-              {myAutoCanto ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleCanto('declare')}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-4 py-3 text-sm font-black text-[#1E1305] shadow-lg shadow-amber-500/30 hover:brightness-105 cursor-pointer"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  ¡Cantar {SPOKEN_LABELS[getSpokenFamilyForCantoType(myAutoCanto.type)]}!
-                </button>
-              ) : null}
+            myAutoCanto ? (
+              <motion.button
+                type="button"
+                disabled={busy}
+                onClick={() => handleCanto('declare')}
+                animate={{ scale: [1, 1.02, 1] }}
+                transition={{ duration: 1.2, repeat: Infinity }}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 px-5 py-3.5 text-base font-black text-[#1E1305] shadow-lg shadow-amber-500/35 hover:brightness-105 cursor-pointer"
+              >
+                <Sparkles className="h-5 w-5" />
+                ¡Cantar {SPOKEN_LABELS[getSpokenFamilyForCantoType(myAutoCanto.type)]}
+              </motion.button>
+            ) : (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => handleCanto('pass')}
-                className="flex-1 rounded-xl border border-emerald-200/25 bg-black/30 px-4 py-3 text-sm font-bold text-emerald-100 hover:bg-white/10 cursor-pointer"
+                className="w-full rounded-xl border border-emerald-200/25 bg-black/30 px-4 py-2.5 text-xs font-bold text-emerald-100/80 hover:bg-white/10 cursor-pointer"
               >
-                {myAutoCanto ? 'Pasar (no cantar)' : 'No tengo canto (Pasar)'}
+                Sin canto en mano — Pasando...
               </button>
-            </div>
+            )
           ) : (
             <div className="flex flex-wrap gap-2">
               {manualBlindCantoButtons.map((btn) => (
@@ -640,7 +893,7 @@ export function GameTable({
                 onClick={() => handleCanto('pass')}
                 className="rounded-xl border border-emerald-200/25 bg-black/35 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-white/10 cursor-pointer"
               >
-                Pasar
+                Sin canto (Pasar)
               </button>
             </div>
           )}
@@ -658,17 +911,24 @@ export function GameTable({
         />
       ) : null}
 
-      {/* 6. MI MANO PRIVADA + REACCIONES RÁPIDAS */}
-      <footer className="rounded-3xl border border-amber-400/25 bg-[#0C261B]/92 p-3.5 sm:p-4 backdrop-blur-md space-y-3">
-        <div className="flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 font-bold text-amber-100">
-            <span>{me?.nickname ?? 'Jugador'}</span>
-            {gameState.dealer_seat === mySeat ? (
-              <span className="inline-flex items-center gap-1 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] text-amber-300">
-                <Crown className="h-3 w-3" /> Repartidor
-              </span>
-            ) : null}
-          </div>
+      {/* 6. MI PERSONAJE + MI MANO DE CARTAS TRADICIONALES + REACCIONES */}
+      <footer className="rounded-3xl border border-amber-400/25 bg-[#0C261B]/95 p-3.5 sm:p-4 backdrop-blur-md space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TableCharacter
+            seat={mySeat}
+            nickname={me?.nickname ?? 'Jugador'}
+            team={myTeam}
+            isMe
+            isDealer={gameState.dealer_seat === mySeat}
+            isDealingNow={
+              gameState.dealer_seat === mySeat &&
+              (activeDeal !== null || gameState.phase === 'echado')
+            }
+            isActiveTurn={isMyEchadoTurn || isMyCantoTurn || isMyPlayTurn}
+            spokenAnnouncement={getSpokenBubbleForSeat(mySeat)}
+            celebratingCaida={celebratingSeat === mySeat}
+            compact
+          />
 
           {/* Barra rápida de reacciones Broadcast */}
           <div className="flex items-center gap-1">
@@ -686,23 +946,46 @@ export function GameTable({
           </div>
         </div>
 
-        <div className="flex items-center justify-center gap-3 sm:gap-4 min-h-[130px]">
+        {/* Mano privada en ligero abanico tradicional */}
+        <div className="flex items-center justify-center gap-3 sm:gap-5 min-h-[155px] pt-1">
           <AnimatePresence mode="popLayout">
             {myHand.length === 0 ? (
               <p className="text-xs italic text-emerald-200/50">
-                Sin cartas en mano
+                Esperando siguiente reparto del Repartidor...
               </p>
             ) : (
-              myHand.map((card) => (
-                <SpanishCard
-                  key={card.id}
-                  layoutId={`card-${card.id}`}
-                  card={card}
-                  size="lg"
-                  disabled={!isMyPlayTurn || busy}
-                  onClick={() => handlePlayCard(card.id)}
-                />
-              ))
+              myHand.map((card, idx) => {
+                const fanAngle =
+                  myHand.length === 3
+                    ? (idx - 1) * 4
+                    : myHand.length === 2
+                      ? (idx - 0.5) * 4
+                      : 0;
+
+                return (
+                  <div
+                    key={card.id}
+                    style={{ transform: `rotate(${fanAngle}deg)` }}
+                  >
+                    <SpanishCard
+                      layoutId={`card-${card.id}`}
+                      card={card}
+                      size="lg"
+                      entryFrom={
+                        ENTRY_VECTOR_BY_SLOT[
+                          getSlotForSeat(
+                            gameState.dealer_seat,
+                            mySeat,
+                            playerCount
+                          )
+                        ]
+                      }
+                      disabled={!isMyPlayTurn || busy}
+                      onClick={() => handlePlayCard(card.id)}
+                    />
+                  </div>
+                );
+              })
             )}
           </AnimatePresence>
         </div>

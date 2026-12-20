@@ -60,6 +60,11 @@ export function playCardSnapSound(): void {
   playTone(180, 55, 'sine', 0.09, 15);
 }
 
+export function playDealCardSound(delayMs = 0): void {
+  playTone(460, 42, 'triangle', 0.08, delayMs);
+  playTone(240, 35, 'sine', 0.06, delayMs + 10);
+}
+
 export function playCaidaSound(points: number): void {
   // Golpe seco y fanfarria escalada según el valor de la caída (1..8+)
   playTone(130, 140, 'sawtooth', 0.16);
