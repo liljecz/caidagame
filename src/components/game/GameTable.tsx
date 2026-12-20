@@ -184,6 +184,19 @@ export function GameTable({
 
   const prevDealNumberRef = useRef<number>(gameState.deal_number);
   const prevTurnNumberRef = useRef<number>(gameState.turn_number);
+  const dealTimerRef = useRef<number | null>(null);
+  const caidaTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dealTimerRef.current !== null) {
+        window.clearTimeout(dealTimerRef.current);
+      }
+      if (caidaTimerRef.current !== null) {
+        window.clearTimeout(caidaTimerRef.current);
+      }
+    };
+  }, []);
 
   const me = players.find((p) => p.user_id === currentUserId);
   const mySeat: SeatIndex = me?.seat ?? 0;
@@ -192,9 +205,17 @@ export function GameTable({
   const isManual = room.settings.playStyle === 'manual';
   const playerCount = getPlayerCount(room.mode);
 
-  // Limpia selección manual cuando cambia el turno o la fase
+  // Limpia selección manual y cualquier impacto residual al iniciar un nuevo mazo ('echado')
   useEffect(() => {
     setSelectedTableIds([]);
+    if (gameState.phase === 'echado') {
+      if (caidaTimerRef.current !== null) {
+        window.clearTimeout(caidaTimerRef.current);
+        caidaTimerRef.current = null;
+      }
+      setCaidaImpact(null);
+      setCelebratingSeat(null);
+    }
   }, [gameState.turn_number, gameState.phase]);
 
   // Dispara animación de reparto de cartas en mesa y a los jugadores cuando avanza deal_number
@@ -226,14 +247,16 @@ export function GameTable({
       };
       setActiveDeal(anim);
 
-      const durationMs = wasInitialEchado ? 1500 : 1150;
-      const timer = window.setTimeout(() => {
+      if (dealTimerRef.current !== null) {
+        window.clearTimeout(dealTimerRef.current);
+      }
+      const durationMs = wasInitialEchado ? 1400 : 1100;
+      dealTimerRef.current = window.setTimeout(() => {
         setActiveDeal((curr) => (curr?.id === anim.id ? null : curr));
+        dealTimerRef.current = null;
       }, durationMs);
-      return () => window.clearTimeout(timer);
     }
     prevDealNumberRef.current = gameState.deal_number;
-    return undefined;
   }, [gameState.deal_number, gameState.dealer_seat, mySeat, playerCount]);
 
   // Dispara animación explosiva y sacudida del tapete cuando ocurre una ¡CAÍDA!
@@ -254,14 +277,16 @@ export function GameTable({
         setTableShakeKey((k) => k + 1);
         setCelebratingSeat(ev.seat);
 
-        const timer = window.setTimeout(() => {
+        if (caidaTimerRef.current !== null) {
+          window.clearTimeout(caidaTimerRef.current);
+        }
+        caidaTimerRef.current = window.setTimeout(() => {
           setCaidaImpact((curr) => (curr?.id === impact.id ? null : curr));
           setCelebratingSeat(null);
-        }, 1650);
-        return () => window.clearTimeout(timer);
+          caidaTimerRef.current = null;
+        }, 1350);
       }
     }
-    return undefined;
   }, [gameState.turn_number, gameState.last_event]);
 
   // Temporizador visual de turno

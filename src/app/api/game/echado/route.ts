@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
     const nextState = applyEchado(ctx.state, {
       direction: body.direction,
-      preserveRawDuplicatesInManual: ctx.state.settings.playStyle === 'manual',
+      preserveRawDuplicatesInManual: false,
     });
 
     await persistMatchStateAndBroadcast({

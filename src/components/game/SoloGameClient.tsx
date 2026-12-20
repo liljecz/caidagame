@@ -277,8 +277,7 @@ export function SoloGameClient({
         commitState(
           applyEchado(working, {
             direction: dir,
-            preserveRawDuplicatesInManual:
-              working.settings.playStyle === 'manual',
+            preserveRawDuplicatesInManual: false,
           })
         );
         return;
@@ -363,8 +362,7 @@ export function SoloGameClient({
         commitState(
           applyEchado(matchState, {
             direction: payload.direction as EchadoDirection,
-            preserveRawDuplicatesInManual:
-              matchState.settings.playStyle === 'manual',
+            preserveRawDuplicatesInManual: false,
           })
         );
         return;
