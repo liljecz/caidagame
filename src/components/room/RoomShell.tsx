@@ -1,8 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight, Home, Loader2 } from 'lucide-react';
 import type { Card, GameEvent } from '@/lib/game-engine';
 import type {
   BroadcastReactionType,
@@ -144,6 +146,7 @@ function buildBannerFromEvent(event: GameEvent): ActiveBanner | null {
 }
 
 export function RoomShell({ code }: RoomShellProps) {
+  const router = useRouter();
   const normalizedCode = code.toUpperCase();
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
@@ -154,6 +157,9 @@ export function RoomShell({ code }: RoomShellProps) {
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [banner, setBanner] = useState<ActiveBanner | null>(null);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
+  const [closedReason, setClosedReason] = useState<
+    'host_closed' | 'inactivity_timeout' | null
+  >(null);
 
   const [joinNickname, setJoinNickname] = useState('');
   const [joining, setJoining] = useState(false);
@@ -281,7 +287,7 @@ export function RoomShell({ code }: RoomShellProps) {
 
   // Suscripciones Supabase Realtime (Presence + Postgres Changes + Broadcast)
   useEffect(() => {
-    if (!room || !userId) return;
+    if (!room || !userId || closedReason) return;
     const supabase = createSupabaseBrowserClient();
 
     const channel = supabase.channel(`room:${room.code}`, {
@@ -304,7 +310,14 @@ export function RoomShell({ code }: RoomShellProps) {
         },
         (payload) => {
           if (payload.new && 'id' in payload.new) {
-            setRoom(payload.new as RoomRow);
+            const nextRoom = payload.new as RoomRow;
+            setRoom(nextRoom);
+            if (
+              nextRoom.status === 'finished' &&
+              gameState?.phase !== 'game_over'
+            ) {
+              setClosedReason((prev) => prev ?? 'host_closed');
+            }
           }
         }
       )
@@ -359,6 +372,12 @@ export function RoomShell({ code }: RoomShellProps) {
           triggerBanner(buildBannerFromEvent(data.event));
         }
       })
+      .on('broadcast', { event: 'room_closed' }, ({ payload }) => {
+        const data = payload as RoomBroadcastPayload;
+        if (data?.kind === 'room_closed') {
+          setClosedReason(data.reason);
+        }
+      })
       .on('broadcast', { event: 'reaction' }, ({ payload }) => {
         const data = payload as RoomBroadcastPayload;
         if (data?.kind === 'reaction') {
@@ -383,7 +402,81 @@ export function RoomShell({ code }: RoomShellProps) {
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [room?.id, room?.code, userId, loadRoomSnapshot, triggerBanner, triggerSoundForEvent]);
+  }, [room?.id, room?.code, userId, closedReason, gameState?.phase, loadRoomSnapshot, triggerBanner, triggerSoundForEvent]);
+
+  // Cronómetro interno de 10 minutos sin actividad para cerrar la sala y liberar recursos
+  useEffect(() => {
+    if (!room || !userId || closedReason) return;
+    if (room.status === 'finished' && gameState?.phase !== 'game_over') {
+      setClosedReason('host_closed');
+      return;
+    }
+
+    const INACTIVITY_MS = 10 * 60 * 1000;
+    const lastServerActivity = Math.max(
+      new Date(room.updated_at).getTime(),
+      gameState?.updated_at ? new Date(gameState.updated_at).getTime() : 0
+    );
+    const remainingMs = Math.max(
+      1000,
+      INACTIVITY_MS - Math.max(0, Date.now() - lastServerActivity)
+    );
+
+    const timer = window.setTimeout(async () => {
+      try {
+        await fetch('/api/rooms/leave', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            roomId: room.id,
+            action: 'timeout_close',
+          }),
+        });
+      } catch {
+        // Ignorar errores de red al expirar
+      } finally {
+        setClosedReason('inactivity_timeout');
+      }
+    }, remainingMs);
+
+    return () => window.clearTimeout(timer);
+  }, [room?.id, room?.status, room?.updated_at, gameState?.updated_at, gameState?.phase, userId, closedReason]);
+
+  const handleLeaveRoom = useCallback(async () => {
+    if (!room) return;
+    try {
+      await fetch('/api/rooms/leave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: room.id, action: 'leave' }),
+      });
+    } finally {
+      if (channelRef.current) {
+        const supabase = createSupabaseBrowserClient();
+        void supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+      }
+      router.push('/');
+    }
+  }, [room, router]);
+
+  const handleCloseRoom = useCallback(async () => {
+    if (!room) return;
+    try {
+      await fetch('/api/rooms/leave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: room.id, action: 'close' }),
+      });
+    } finally {
+      if (channelRef.current) {
+        const supabase = createSupabaseBrowserClient();
+        void supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+      }
+      router.push('/');
+    }
+  }, [room, router]);
 
   const handleSendReaction = useCallback(
     (reaction: BroadcastReactionType) => {
@@ -514,6 +607,32 @@ export function RoomShell({ code }: RoomShellProps) {
     );
   }
 
+  if (closedReason) {
+    return (
+      <div className="tapete-surface flex min-h-screen items-center justify-center px-4">
+        <div className="mahogany-frame max-w-md rounded-3xl border border-amber-400/30 bg-[#122D21]/95 p-6 text-center space-y-4">
+          <h1 className="font-display text-2xl font-black text-amber-100">
+            {closedReason === 'inactivity_timeout'
+              ? 'Sala cerrada por inactividad'
+              : 'Mesa cerrada por el anfitrión'}
+          </h1>
+          <p className="text-sm text-emerald-100/80">
+            {closedReason === 'inactivity_timeout'
+              ? 'Pasaron 10 minutos sin actividad en la mesa, así que se cerró para ahorrar recursos.'
+              : 'El anfitrión cerró esta sala y la conexión fue finalizada.'}
+          </p>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-extrabold text-[#1E1305]"
+          >
+            <Home className="h-4 w-4" />
+            Volver al inicio
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="tapete-surface relative min-h-screen overflow-x-hidden">
       <EventBanner banner={banner} />
@@ -543,6 +662,8 @@ export function RoomShell({ code }: RoomShellProps) {
           currentUserId={userId}
           onlineUserIds={onlineUserIds}
           onRefresh={() => loadRoomSnapshot(userId)}
+          onLeaveRoom={handleLeaveRoom}
+          onCloseRoom={handleCloseRoom}
         />
       ) : (
         <GameTable
@@ -553,6 +674,8 @@ export function RoomShell({ code }: RoomShellProps) {
           currentUserId={userId}
           onSendReaction={handleSendReaction}
           onRefresh={() => loadRoomSnapshot(userId)}
+          onLeaveRoom={handleLeaveRoom}
+          onCloseRoom={handleCloseRoom}
         />
       )}
     </div>

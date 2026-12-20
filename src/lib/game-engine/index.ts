@@ -7,3 +7,4 @@ export * from './play';
 export * from './scoring';
 export * from './manual';
 export * from './engine';
+export * from './bot';

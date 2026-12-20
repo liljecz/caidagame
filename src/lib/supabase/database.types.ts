@@ -112,6 +112,11 @@ export type RoomBroadcastPayload =
       readonly nickname: string;
       readonly reaction: BroadcastReactionType;
       readonly timestamp: string;
+    }
+  | {
+      readonly kind: 'room_closed';
+      readonly reason: 'host_closed' | 'inactivity_timeout';
+      readonly timestamp: string;
     };
 
 /**

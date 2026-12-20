@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   Copy,
   Crown,
+  LogOut,
   Play,
+  Power,
   Settings2,
   Share2,
   Wifi,
@@ -23,6 +25,8 @@ interface RoomLobbyProps {
   readonly currentUserId: string;
   readonly onlineUserIds: ReadonlySet<string>;
   readonly onRefresh: () => Promise<void>;
+  readonly onLeaveRoom: () => Promise<void>;
+  readonly onCloseRoom: () => Promise<void>;
 }
 
 export function RoomLobby({
@@ -31,6 +35,8 @@ export function RoomLobby({
   currentUserId,
   onlineUserIds,
   onRefresh,
+  onLeaveRoom,
+  onCloseRoom,
 }: RoomLobbyProps) {
   const [copied, setCopied] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -309,6 +315,35 @@ export function RoomLobby({
             <div className="flex-1 flex items-center justify-center rounded-2xl border border-emerald-200/15 bg-black/20 px-4 py-3 text-xs font-semibold text-emerald-100/75">
               Esperando a que el anfitrión inicie la partida...
             </div>
+          )}
+        </div>
+
+        {/* Salir o Cerrar sala + aviso de inactividad */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-400/15">
+          <span className="text-[11px] text-emerald-200/55">
+            La sala se cierra automáticamente tras 10 min sin actividad.
+          </span>
+
+          {isHost ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onCloseRoom()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-2 text-xs font-bold text-rose-200 hover:bg-rose-900/60 disabled:opacity-50 cursor-pointer"
+            >
+              <Power className="h-3.5 w-3.5" />
+              Salir y cerrar sala
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onLeaveRoom()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200/20 bg-white/5 px-3.5 py-2 text-xs font-bold text-amber-100/85 hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Salir de la sala
+            </button>
           )}
         </div>
 

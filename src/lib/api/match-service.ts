@@ -122,6 +122,13 @@ export const JoinRoomSchema = z.object({
   nickname: z.string().trim().min(1).max(24),
 });
 
+export const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
+
+export const LeaveRoomSchema = z.object({
+  roomId: z.string().uuid(),
+  action: z.enum(['leave', 'close', 'timeout_close']).default('leave'),
+});
+
 export const RoomReadySchema = z.object({
   roomId: z.string().uuid(),
   isReady: z.boolean().optional(),
@@ -236,6 +243,34 @@ export async function loadMatchContextForUser(
   }
 
   const room = roomRes.data as RoomRow;
+  const lastActivityMs = Math.max(
+    new Date(room.updated_at).getTime(),
+    new Date((gameRes.data as GameStateRow).updated_at).getTime()
+  );
+
+  if (
+    room.status !== 'finished' &&
+    Number.isFinite(lastActivityMs) &&
+    Date.now() - lastActivityMs >= INACTIVITY_TIMEOUT_MS
+  ) {
+    await admin
+      .from('rooms')
+      .update({ status: 'finished' })
+      .eq('id', room.id);
+    await broadcastRoomEvent(room.code, {
+      kind: 'room_closed',
+      reason: 'inactivity_timeout',
+      timestamp: new Date().toISOString(),
+    });
+    throw new ApiError(
+      410,
+      'La sala se cerró automáticamente tras 10 minutos sin actividad.'
+    );
+  }
+
+  if (room.status === 'finished') {
+    throw new ApiError(410, 'Esta sala ya fue cerrada.');
+  }
   const state = rehydrateMatchStateFromRows({
     room,
     players,
@@ -296,10 +331,10 @@ export async function persistMatchStateAndBroadcast(params: {
       .from('rooms')
       .update({ status: 'finished' })
       .eq('id', room.id);
-  } else if (nextState.phase !== 'game_over' && room.status !== 'playing') {
+  } else if (nextState.phase !== 'game_over') {
     await admin
       .from('rooms')
-      .update({ status: 'playing' })
+      .update({ status: 'playing', updated_at: new Date().toISOString() })
       .eq('id', room.id);
   }
 

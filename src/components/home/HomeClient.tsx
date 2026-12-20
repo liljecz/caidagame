@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
+  Bot,
   Flame,
   Hand,
   Sparkles,
@@ -12,7 +13,10 @@ import {
   UserRound,
 } from 'lucide-react';
 import {
+  BOT_DIFFICULTIES,
+  BOT_PROFILES,
   createCard,
+  type BotDifficulty,
   type PlayerCountMode,
   type PlayStyleMode,
 } from '@/lib/game-engine';
@@ -33,6 +37,7 @@ export function HomeClient() {
   const [mode, setMode] = useState<PlayerCountMode>('2p');
   const [playStyle, setPlayStyle] = useState<PlayStyleMode>('automatic');
   const [joinCode, setJoinCode] = useState('');
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('medium');
   const [busyAction, setBusyAction] = useState<'create' | 'join' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -130,6 +135,18 @@ export function HomeClient() {
     } finally {
       setBusyAction(null);
     }
+  }
+
+  function handlePlayAgainstBots() {
+    const cleanName = nickname.trim() || 'Jugador';
+    persistNickname(cleanName);
+    const params = new URLSearchParams({
+      difficulty: botDifficulty,
+      mode,
+      style: playStyle,
+      nickname: cleanName,
+    });
+    router.push(`/solo?${params.toString()}`);
   }
 
   return (
@@ -265,9 +282,59 @@ export function HomeClient() {
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 px-5 py-3.5 text-base font-extrabold text-[#1E1305] shadow-lg shadow-amber-500/25 transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60 cursor-pointer"
             >
               <Flame className="h-5 w-5" />
-              {busyAction === 'create' ? 'Armando mesa...' : 'Crear mesa nueva'}
+              {busyAction === 'create' ? 'Armando mesa...' : 'Crear mesa online'}
             </button>
           </form>
+
+          {/* Jugar contra Bots (4 niveles venezolanos) */}
+          <div className="rounded-2xl border border-emerald-400/25 bg-[#0A2218]/80 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                <Bot className="h-4 w-4" />
+                Jugar contra Bots
+              </span>
+              <span className="text-[11px] text-emerald-200/65">
+                Partida instantánea
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {BOT_DIFFICULTIES.map((diff) => {
+                const profile = BOT_PROFILES[diff];
+                const selected = botDifficulty === diff;
+                return (
+                  <button
+                    key={diff}
+                    type="button"
+                    onClick={() => setBotDifficulty(diff)}
+                    className={`rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                      selected
+                        ? 'border-amber-400 bg-amber-400/15 ring-1 ring-amber-400/50'
+                        : 'border-emerald-200/15 bg-black/25 hover:border-amber-400/35'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-extrabold text-amber-50 truncate">
+                        {profile.name}
+                      </span>
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-300">
+                        {profile.badge}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handlePlayAgainstBots}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/20 py-2.5 text-sm font-extrabold text-emerald-100 hover:bg-emerald-500/30 cursor-pointer"
+            >
+              <Bot className="h-4 w-4" />
+              Retar a {BOT_PROFILES[botDifficulty].name} ({mode === '2p' ? '1 vs 1' : '2 vs 2'})
+            </button>
+          </div>
 
           {/* Separador */}
           <div className="relative flex items-center py-1">

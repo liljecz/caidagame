@@ -9,7 +9,9 @@ import {
   Hand,
   Home,
   Layers,
+  LogOut,
   Megaphone,
+  Power,
   RefreshCw,
   Sparkles,
   Trophy,
@@ -61,6 +63,12 @@ interface GameTableProps {
   readonly currentUserId: string;
   readonly onSendReaction: (reaction: BroadcastReactionType) => void;
   readonly onRefresh: () => Promise<void>;
+  readonly onLeaveRoom: () => Promise<void>;
+  readonly onCloseRoom: () => Promise<void>;
+  readonly customPostAction?: (
+    url: string,
+    payload: Record<string, unknown>
+  ) => Promise<void>;
 }
 
 const SPOKEN_LABELS: Record<SpokenCantoFamily, string> = {
@@ -159,6 +167,9 @@ export function GameTable({
   currentUserId,
   onSendReaction,
   onRefresh,
+  onLeaveRoom,
+  onCloseRoom,
+  customPostAction,
 }: GameTableProps) {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -299,6 +310,10 @@ export function GameTable({
       setBusy(true);
       setErrorMsg(null);
       try {
+        if (customPostAction) {
+          await customPostAction(url, payload);
+          return;
+        }
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -315,7 +330,7 @@ export function GameTable({
         setBusy(false);
       }
     },
-    [onRefresh]
+    [customPostAction, onRefresh]
   );
 
   const handleCanto = useCallback(
@@ -595,6 +610,30 @@ export function GameTable({
               <Volume2 className="h-4 w-4" />
             )}
           </button>
+
+          {isHost ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onCloseRoom()}
+              title="Salir y cerrar la sala para todos"
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/55 px-2.5 py-2 text-[11px] font-bold text-rose-200 hover:bg-rose-900/60 disabled:opacity-50 cursor-pointer"
+            >
+              <Power className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Cerrar sala</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onLeaveRoom()}
+              title="Salir de la sala"
+              className="inline-flex items-center gap-1 rounded-xl border border-amber-200/20 bg-white/5 px-2.5 py-2 text-[11px] font-bold text-amber-100/85 hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Salir</span>
+            </button>
+          )}
         </div>
       </header>
 
