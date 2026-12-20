@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#17583B" />
+      <stop offset="100%" stop-color="#082419" />
+    </radialGradient>
+    <radialGradient id="oro" cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="55%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#B45309" />
+    </radialGradient>
+  </defs>
+
+  <!-- Fondo tapete esmeralda con borde dorado -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#D4AF37" stroke-width="2.5" />
+
+  <!-- Carta trasera inclinada (dorso carmesí) -->
+  <g transform="translate(32 32) rotate(-14)">
+    <rect x="-15" y="-21" width="30" height="42" rx="4" fill="#881317" stroke="#FDE68A" stroke-width="1.8" />
+    <rect x="-12" y="-18" width="24" height="36" rx="2.5" fill="none" stroke="#F59E0B" stroke-width="1" stroke-dasharray="2 2" />
+  </g>
+
+  <!-- Carta frontal (As de Oros español tradicional) -->
+  <g transform="translate(34 32) rotate(8)">
+    <rect x="-15" y="-21" width="30" height="42" rx="4" fill="#FBF7EC" stroke="#291D12" stroke-width="1.8" />
+    <rect x="-12.5" y="-18.5" width="25" height="37" rx="2.5" fill="none" stroke="#291D12" stroke-width="1" />
+    <circle cx="0" cy="0" r="8.5" fill="url(#oro)" stroke="#78350F" stroke-width="1.5" />
+    <circle cx="0" cy="0" r="4" fill="#FDE047" stroke="#92400E" stroke-width="0.9" />
+  </g>
+</svg>
