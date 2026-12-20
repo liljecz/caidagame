@@ -169,6 +169,11 @@ export function RoomShell({ code }: RoomShellProps) {
     ReturnType<typeof createSupabaseBrowserClient>['channel']
   > | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+  const gamePhaseRef = useRef<GameStateRow['phase'] | undefined>(gameState?.phase);
+
+  useEffect(() => {
+    gamePhaseRef.current = gameState?.phase;
+  }, [gameState?.phase]);
 
   const triggerBanner = useCallback((next: ActiveBanner | null) => {
     if (!next) return;
@@ -314,7 +319,7 @@ export function RoomShell({ code }: RoomShellProps) {
             setRoom(nextRoom);
             if (
               nextRoom.status === 'finished' &&
-              gameState?.phase !== 'game_over'
+              gamePhaseRef.current !== 'game_over'
             ) {
               setClosedReason((prev) => prev ?? 'host_closed');
             }
@@ -402,7 +407,7 @@ export function RoomShell({ code }: RoomShellProps) {
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [room?.id, room?.code, userId, closedReason, gameState?.phase, loadRoomSnapshot, triggerBanner, triggerSoundForEvent]);
+  }, [room?.id, room?.code, userId, closedReason, loadRoomSnapshot, triggerBanner, triggerSoundForEvent]);
 
   // Cronómetro interno de 10 minutos sin actividad para cerrar la sala y liberar recursos
   useEffect(() => {

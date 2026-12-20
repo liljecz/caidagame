@@ -494,7 +494,6 @@ export const SpanishCard = memo(function SpanishCard({
   return (
     <motion.div
       layoutId={layoutId}
-      layout
       initial={{
         opacity: 0,
         x: entryFrom?.x ?? 0,
@@ -509,10 +508,10 @@ export const SpanishCard = memo(function SpanishCard({
         rotate: 0,
         scale: selected ? 1.05 : 1,
       }}
-      exit={{ opacity: 0, scale: 0.72, y: -18, transition: { duration: 0.2 } }}
+      exit={{ opacity: 0, scale: 0.72, y: -18, transition: { duration: 0.16 } }}
       whileHover={interactive ? { y: selected ? -14 : -8, scale: 1.04 } : undefined}
       whileTap={interactive ? { scale: 0.95 } : undefined}
-      transition={{ type: 'spring', stiffness: 350, damping: 25 }}
+      transition={{ type: 'spring', stiffness: 360, damping: 26 }}
       className="relative"
     >
       <button

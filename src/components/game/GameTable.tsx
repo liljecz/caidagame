@@ -179,7 +179,7 @@ export function GameTable({
 
   const [activeDeal, setActiveDeal] = useState<ActiveDealAnimation | null>(null);
   const [caidaImpact, setCaidaImpact] = useState<ActiveCaidaImpact | null>(null);
-  const [tableShakeKey, setTableShakeKey] = useState(0);
+  const [isTableShaking, setIsTableShaking] = useState(false);
   const [celebratingSeat, setCelebratingSeat] = useState<SeatIndex | null>(null);
 
   const prevDealNumberRef = useRef<number>(gameState.deal_number);
@@ -274,7 +274,7 @@ export function GameTable({
           wasLimpia: ev.wasLimpia,
         };
         setCaidaImpact(impact);
-        setTableShakeKey((k) => k + 1);
+        setIsTableShaking(true);
         setCelebratingSeat(ev.seat);
 
         if (caidaTimerRef.current !== null) {
@@ -282,6 +282,7 @@ export function GameTable({
         }
         caidaTimerRef.current = window.setTimeout(() => {
           setCaidaImpact((curr) => (curr?.id === impact.id ? null : curr));
+          setIsTableShaking(false);
           setCelebratingSeat(null);
           caidaTimerRef.current = null;
         }, 1350);
@@ -348,7 +349,8 @@ export function GameTable({
         if (!res.ok) {
           throw new Error(data.error ?? 'Acción no permitida.');
         }
-        await onRefresh();
+        // En multijugador, Supabase Realtime (postgres_changes) ya sincroniza game_state y player_hands
+        // sin necesidad de 4 consultas redundantes tras cada jugada.
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Error de red.');
       } finally {
@@ -671,16 +673,15 @@ export function GameTable({
 
       {/* 3. TAPETE OVALADO DE CAOBA Y PAÑO ESMERALDA (CON ANIMACIÓN DE REPARTO Y CAÍDAS) */}
       <motion.section
-        key={`shake-${tableShakeKey}`}
         animate={
-          tableShakeKey > 0
+          isTableShaking
             ? {
-                x: [0, -10, 10, -7, 7, -3, 0],
-                y: [0, 5, -5, 3, -3, 0],
+                x: [0, -8, 8, -5, 5, 0],
+                y: [0, 4, -4, 2, -2, 0],
               }
             : { x: 0, y: 0 }
         }
-        transition={{ duration: 0.42 }}
+        transition={{ duration: 0.36 }}
         className="mahogany-frame relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-[40px] border-[6px] border-[#3A1F13] bg-[radial-gradient(ellipse_at_center,#17583B_0%,#0E3B27_65%,#082518_100%)] p-4 sm:p-6 min-h-[250px]"
       >
         {/* Filete interior dorado de mesa de club venezolano */}
@@ -795,7 +796,7 @@ export function GameTable({
           )
         ) : (
           <div className="relative z-10 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
-            <AnimatePresence mode="popLayout">
+            <AnimatePresence>
               {gameState.table_cards.length === 0 ? (
                 <motion.div
                   key="mesa-limpia"
@@ -816,7 +817,6 @@ export function GameTable({
                   return (
                     <SpanishCard
                       key={card.id}
-                      layoutId={`card-${card.id}`}
                       card={card}
                       size="md"
                       entryFrom={
@@ -1012,7 +1012,7 @@ export function GameTable({
 
         {/* Mano privada en ligero abanico tradicional */}
         <div className="flex items-center justify-center gap-3 sm:gap-5 min-h-[155px] pt-1">
-          <AnimatePresence mode="popLayout">
+          <AnimatePresence>
             {myHand.length === 0 ? (
               <p className="text-xs italic text-emerald-200/50">
                 Esperando siguiente reparto del Repartidor...
@@ -1032,7 +1032,6 @@ export function GameTable({
                     style={{ transform: `rotate(${fanAngle}deg)` }}
                   >
                     <SpanishCard
-                      layoutId={`card-${card.id}`}
                       card={card}
                       size="lg"
                       entryFrom={
