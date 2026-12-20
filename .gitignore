@@ -8,3 +8,7 @@ coverage/
 *.tsbuildinfo
 next-env.d.ts
 .vercel/
+android-release/
+*.zip
+*.keystore
+signing-key-info.txt

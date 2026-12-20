@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.caidagame.twa",
+        "sha256_cert_fingerprints": ["6D:AC:2C:64:5F:4D:1E:7E:8E:AE:2A:01:F7:6E:DD:AD:A2:E3:D0:B9:73:B3:8C:28:B6:3B:B0:43:8A:27:D0:32"]
+      }
+    }]
