@@ -1,16 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
+  BookOpen,
   Bot,
   Flame,
   Hand,
+  ShieldCheck,
   Sparkles,
   Users,
   UserRound,
+  WifiOff,
 } from 'lucide-react';
 import {
   BOT_DIFFICULTIES,
@@ -40,6 +44,19 @@ export function HomeClient() {
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('medium');
   const [busyAction, setBusyAction] = useState<'create' | 'join' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
+
+  useEffect(() => {
+    setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -184,6 +201,14 @@ export function HomeClient() {
 
         {/* Tarjeta principal */}
         <section className="mahogany-frame rounded-3xl border border-amber-400/25 bg-[#122D21]/90 p-5 sm:p-7 backdrop-blur-md space-y-6">
+          {!isOnline ? (
+            <div className="flex items-center gap-2.5 rounded-2xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-xs font-bold text-amber-200">
+              <WifiOff className="h-4 w-4 shrink-0 text-amber-300" />
+              <span>
+                Modo sin internet: puedes jugar contra los Bots normalmente. Las salas online se habilitarán al recuperar conexión.
+              </span>
+            </div>
+          ) : null}
           {/* Apodo */}
           <div>
             <label
@@ -278,11 +303,15 @@ export function HomeClient() {
 
             <button
               type="submit"
-              disabled={busyAction !== null}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 px-5 py-3.5 text-base font-extrabold text-[#1E1305] shadow-lg shadow-amber-500/25 transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60 cursor-pointer"
+              disabled={busyAction !== null || !isOnline}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 px-5 py-3.5 text-base font-extrabold text-[#1E1305] shadow-lg shadow-amber-500/25 transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45 cursor-pointer"
             >
               <Flame className="h-5 w-5" />
-              {busyAction === 'create' ? 'Armando mesa...' : 'Crear mesa online'}
+              {!isOnline
+                ? 'Mesa online (requiere internet)'
+                : busyAction === 'create'
+                  ? 'Armando mesa...'
+                  : 'Crear mesa online'}
             </button>
           </form>
 
@@ -357,8 +386,8 @@ export function HomeClient() {
             />
             <button
               type="submit"
-              disabled={busyAction !== null}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-5 py-3 text-sm font-bold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-60 cursor-pointer"
+              disabled={busyAction !== null || !isOnline}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-5 py-3 text-sm font-bold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-45 cursor-pointer"
             >
               {busyAction === 'join' ? '...' : 'Entrar'}
               <ArrowRight className="h-4 w-4" />
@@ -371,6 +400,32 @@ export function HomeClient() {
             </p>
           ) : null}
         </section>
+
+        {/* Pie legal y cumplimiento Google Play */}
+        <footer className="flex flex-col items-center gap-2 text-center text-xs text-emerald-200/65">
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <Link
+              href="/reglas"
+              className="inline-flex items-center gap-1 hover:text-amber-300 transition"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Reglas del juego
+            </Link>
+            <Link
+              href="/privacidad"
+              className="inline-flex items-center gap-1 hover:text-amber-300 transition"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Política de privacidad
+            </Link>
+            <Link href="/terminos" className="hover:text-amber-300 transition">
+              Términos de uso
+            </Link>
+          </div>
+          <p className="text-[11px] text-emerald-200/45">
+            Juego tradicional gratuito de entretenimiento · Sin apuestas ni dinero real.
+          </p>
+        </footer>
       </div>
     </main>
   );
