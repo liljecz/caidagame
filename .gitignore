@@ -12,3 +12,4 @@ android-release/
 *.zip
 *.keystore
 signing-key-info.txt
+websentinel-report*.html
