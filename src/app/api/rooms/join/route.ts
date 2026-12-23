@@ -95,7 +95,7 @@ export async function POST(request: Request) {
         user_id: user.id,
         nickname: body.nickname,
         seat: freeSeat,
-        team: getTeamForSeat(freeSeat),
+        team: getTeamForSeat(freeSeat, room.mode),
         is_ready: false,
         connected: true,
       })

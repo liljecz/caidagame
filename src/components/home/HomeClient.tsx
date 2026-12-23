@@ -4,18 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import {
-  ArrowRight,
-  BookOpen,
-  Bot,
-  Flame,
-  Hand,
-  ShieldCheck,
-  Sparkles,
-  Users,
-  UserRound,
-  WifiOff,
-} from 'lucide-react';
+import { BookOpen, Search, Trophy, Users, WifiOff } from 'lucide-react';
 import {
   BOT_DIFFICULTIES,
   BOT_PROFILES,
@@ -23,9 +12,16 @@ import {
   type BotDifficulty,
   type PlayerCountMode,
   type PlayStyleMode,
+  type SeatIndex,
 } from '@/lib/game-engine';
 import { ensureAnonymousSession } from '@/lib/supabase/client';
 import { SpanishCard } from '@/components/cards/SpanishCard';
+import {
+  FullscreenButton,
+  tryEnterFullscreen,
+} from '@/components/ui/FullscreenButton';
+import { LeaderboardModal } from '@/components/home/LeaderboardModal';
+import { GlobalSalonModal } from '@/components/home/GlobalSalonModal';
 
 const NICKNAME_STORAGE_KEY = 'caida_nickname_v1';
 
@@ -35,21 +31,42 @@ const HERO_CARDS = [
   createCard('espadas', 12),
 ] as const;
 
+const BOT_TRAIT: Record<
+  BotDifficulty,
+  { readonly note: string; readonly seat: SeatIndex }
+> = {
+  easy: { note: 'Cobra caídas claras y cuida sus puntos', seat: 1 },
+  medium: { note: 'Protege figuras, arma escaleras y vigila limpias', seat: 2 },
+  hard: { note: 'Cuenta las cartas vistas y defiende cada caída', seat: 0 },
+  ultra: { note: 'Memoria total de las 40 cartas y lectura de cantos', seat: 3 },
+};
+
 export function HomeClient() {
   const router = useRouter();
+  const [tab, setTab] = useState<'online' | 'bots'>('online');
   const [nickname, setNickname] = useState('');
   const [mode, setMode] = useState<PlayerCountMode>('2p');
   const [playStyle, setPlayStyle] = useState<PlayStyleMode>('automatic');
   const [joinCode, setJoinCode] = useState('');
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('medium');
-  const [busyAction, setBusyAction] = useState<'create' | 'join' | null>(null);
+  const [busyAction, setBusyAction] = useState<
+    'matchmaking' | 'create' | 'join' | null
+  >(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showSalon, setShowSalon] = useState(false);
 
   useEffect(() => {
-    setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
+    const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    setIsOnline(online);
+    if (!online) setTab('bots');
+
     const goOnline = () => setIsOnline(true);
-    const goOffline = () => setIsOnline(false);
+    const goOffline = () => {
+      setIsOnline(false);
+      setTab('bots');
+    };
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
     return () => {
@@ -75,14 +92,61 @@ export function HomeClient() {
     }
   }
 
-  async function handleCreateRoom(e: React.FormEvent) {
-    e.preventDefault();
+  function requireValidNickname(fallbackMessage: string): boolean {
+    const clean = nickname.trim();
+    if (!clean) {
+      setErrorMsg(fallbackMessage);
+      return false;
+    }
+    persistNickname(clean);
+    return true;
+  }
+
+  async function handleFindOnlineMatch() {
     const cleanName = nickname.trim();
     if (!cleanName) {
-      setErrorMsg('Escribe tu apodo para sentarte en la mesa.');
+      setErrorMsg('Escribe tu apodo antes de buscar partida online.');
       return;
     }
 
+    void tryEnterFullscreen();
+    setErrorMsg(null);
+    setBusyAction('matchmaking');
+    try {
+      persistNickname(cleanName);
+      await ensureAnonymousSession(cleanName);
+
+      const res = await fetch('/api/matchmaking/find', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nickname: cleanName,
+          mode,
+          playStyle,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error ?? 'No se pudo buscar partida.');
+      }
+      router.push(`/sala/${data.room.code}`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Error buscando partida online.'
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleCreatePrivateRoom() {
+    const cleanName = nickname.trim();
+    if (!cleanName) {
+      setErrorMsg('Escribe tu apodo antes de abrir una mesa.');
+      return;
+    }
+
+    void tryEnterFullscreen();
     setErrorMsg(null);
     setBusyAction('create');
     try {
@@ -95,6 +159,7 @@ export function HomeClient() {
         body: JSON.stringify({
           nickname: cleanName,
           mode,
+          isPublic: false,
           settings: {
             playStyle,
             enableMariquera: playStyle === 'manual',
@@ -118,14 +183,15 @@ export function HomeClient() {
     const cleanName = nickname.trim();
     const cleanCode = joinCode.trim().toUpperCase();
     if (!cleanName) {
-      setErrorMsg('Escribe tu apodo antes de entrar a una mesa.');
+      setErrorMsg('Escribe tu apodo antes de entrar a la mesa.');
       return;
     }
     if (cleanCode.length < 4) {
-      setErrorMsg('Ingresa un código de sala válido (ej. CAIDA7).');
+      setErrorMsg('Escribe un código válido de 4 a 8 letras.');
       return;
     }
 
+    void tryEnterFullscreen();
     setErrorMsg(null);
     setBusyAction('join');
     try {
@@ -155,6 +221,7 @@ export function HomeClient() {
   }
 
   function handlePlayAgainstBots() {
+    void tryEnterFullscreen();
     const cleanName = nickname.trim() || 'Jugador';
     persistNickname(cleanName);
     const params = new URLSearchParams({
@@ -167,55 +234,115 @@ export function HomeClient() {
   }
 
   return (
-    <main className="tapete-surface relative min-h-screen overflow-hidden px-4 py-8 sm:py-12 flex flex-col items-center justify-center">
-      {/* Marco sutil de mesa */}
-      <div className="pointer-events-none absolute inset-3 sm:inset-6 rounded-3xl border border-amber-400/15" />
+    <main className="tapete-surface min-h-screen px-4 py-6 sm:py-9 flex flex-col items-center justify-center">
+      <div className="w-full max-w-md space-y-5">
+        {/* Barra superior rápida: Tutorial, Puntajes y Pantalla completa */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link
+            href="/tutorial"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#254636] bg-[#0E2319] px-3 py-1.5 text-xs font-semibold text-[#DCE8E1] hover:bg-[#143023]"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[#D9A438]" />
+            Cómo jugar
+          </Link>
 
-      <div className="relative z-10 w-full max-w-2xl space-y-7">
-        {/* Encabezado con abanico de Registro (1, 11, 12) */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowLeaderboard(true)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#254636] bg-[#0E2319] px-3 py-1.5 text-xs font-semibold text-[#DCE8E1] hover:bg-[#143023] cursor-pointer"
+            >
+              <Trophy className="h-3.5 w-3.5 text-[#D9A438]" />
+              Puntajes
+            </button>
+            <FullscreenButton />
+          </div>
+        </div>
+
+        {/* Cabecera limpia con mano de Registro (1, 11, 12) */}
         <header className="flex flex-col items-center text-center">
-          <div className="mb-5 flex items-end justify-center -space-x-5">
+          <div className="mb-3.5 flex items-end justify-center -space-x-4">
             {HERO_CARDS.map((card, i) => (
               <motion.div
                 key={card.id}
-                initial={{ opacity: 0, y: 20, rotate: (i - 1) * 14 }}
-                animate={{ opacity: 1, y: i === 1 ? -8 : 0, rotate: (i - 1) * 10 }}
-                transition={{ delay: i * 0.08, type: 'spring', stiffness: 260, damping: 22 }}
+                initial={{ opacity: 0, y: 14, rotate: (i - 1) * 11 }}
+                animate={{ opacity: 1, y: i === 1 ? -6 : 0, rotate: (i - 1) * 9 }}
+                transition={{
+                  delay: i * 0.06,
+                  type: 'spring',
+                  stiffness: 280,
+                  damping: 24,
+                }}
               >
-                <SpanishCard card={card} size="sm" />
+                <SpanishCard card={card} size="xs" />
               </motion.div>
             ))}
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-xs font-semibold tracking-wider text-amber-300 uppercase">
-            Baraja Española · 40 Cartas · 24 Puntos
-          </span>
-
-          <h1 className="mt-3 font-display text-4xl sm:text-5xl font-black tracking-tight text-amber-50">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F7F1E3]">
             Caída Venezolana
           </h1>
-          <p className="mt-2 max-w-md text-sm sm:text-base text-emerald-100/80">
-            Partidas en tiempo real con amigos. Elige entre juego ágil automático o la mesa tradicional de piedras y palitos.
+          <p className="mt-1 text-sm text-[#B7CEC1]">
+            Baraja española de 40 cartas a 24 tantos
           </p>
         </header>
 
-        {/* Tarjeta principal */}
-        <section className="mahogany-frame rounded-3xl border border-amber-400/25 bg-[#122D21]/90 p-5 sm:p-7 backdrop-blur-md space-y-6">
+        {/* Panel único de partida */}
+        <section className="mahogany-frame rounded-2xl border border-[#254636] bg-[#0E2319] p-5 space-y-4">
           {!isOnline ? (
-            <div className="flex items-center gap-2.5 rounded-2xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-xs font-bold text-amber-200">
-              <WifiOff className="h-4 w-4 shrink-0 text-amber-300" />
-              <span>
-                Modo sin internet: puedes jugar contra los Bots normalmente. Las salas online se habilitarán al recuperar conexión.
-              </span>
+            <div className="flex items-center gap-2.5 rounded-xl border border-[#6E5623] bg-[#241D0E] px-3.5 py-2.5 text-xs text-[#F3D999]">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span>Sin internet. Puedes jugar contra bots o abrir el tutorial.</span>
             </div>
           ) : null}
+
+          {/* Selector principal: En línea vs Contra bots */}
+          <div
+            role="tablist"
+            aria-label="Tipo de partida"
+            className="grid grid-cols-2 rounded-xl bg-[#081710] p-1 border border-[#1E3B2D]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'online'}
+              onClick={() => {
+                setErrorMsg(null);
+                setTab('online');
+              }}
+              className={`min-h-11 rounded-lg text-sm font-semibold transition cursor-pointer ${
+                tab === 'online'
+                  ? 'bg-[#193C2B] text-[#F7F1E3] shadow-sm'
+                  : 'text-[#92B0A0] hover:text-[#DCE8E1]'
+              }`}
+            >
+              En línea
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'bots'}
+              onClick={() => {
+                setErrorMsg(null);
+                setTab('bots');
+              }}
+              className={`min-h-11 rounded-lg text-sm font-semibold transition cursor-pointer ${
+                tab === 'bots'
+                  ? 'bg-[#193C2B] text-[#F7F1E3] shadow-sm'
+                  : 'text-[#92B0A0] hover:text-[#DCE8E1]'
+              }`}
+            >
+              Contra bots
+            </button>
+          </div>
+
           {/* Apodo */}
           <div>
             <label
               htmlFor="nickname"
-              className="block text-xs font-bold uppercase tracking-wider text-amber-300/90"
+              className="block text-xs font-medium text-[#B7CEC1]"
             >
-              Tu apodo en la mesa
+              Tu apodo
             </label>
             <input
               id="nickname"
@@ -223,210 +350,263 @@ export function HomeClient() {
               maxLength={24}
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
-              placeholder="Ej. El Catire, Chamo99..."
-              className="mt-2 w-full rounded-xl border border-amber-400/25 bg-[#082016] px-4 py-3 text-base font-medium text-amber-50 placeholder:text-emerald-200/35 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/30"
+              placeholder="Ej. El Catire"
+              className="mt-1.5 min-h-11 w-full rounded-xl border border-[#274938] bg-[#081710] px-3.5 py-2.5 text-base text-[#F7F1E3] placeholder:text-[#5B7A69] focus:border-[#D9A438] focus:outline-none"
             />
           </div>
 
-          {/* Selector de Estilo de Juego */}
-          <div>
-            <span className="block text-xs font-bold uppercase tracking-wider text-amber-300/90">
-              Estilo de partida
-            </span>
-            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setPlayStyle('automatic')}
-                className={`rounded-2xl border p-4 text-left transition ${
-                  playStyle === 'automatic'
-                    ? 'border-amber-400 bg-amber-400/15 ring-1 ring-amber-400/50'
-                    : 'border-emerald-200/15 bg-[#0A251A]/70 hover:border-amber-400/40'
-                }`}
-              >
-                <div className="flex items-center gap-2 font-bold text-amber-100">
-                  <Sparkles className="h-4 w-4 text-amber-300" />
-                  Modo Dinámico
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-emerald-100/75">
-                  Cantos asistidos al inicio de cada reparto, recogida de escaleras y puntaje automáticos con caídas a color.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPlayStyle('manual')}
-                className={`rounded-2xl border p-4 text-left transition ${
-                  playStyle === 'manual'
-                    ? 'border-amber-400 bg-amber-400/15 ring-1 ring-amber-400/50'
-                    : 'border-emerald-200/15 bg-[#0A251A]/70 hover:border-amber-400/40'
-                }`}
-              >
-                <div className="flex items-center gap-2 font-bold text-amber-100">
-                  <Hand className="h-4 w-4 text-rose-300" />
-                  Modo Tradicional
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-emerald-100/75">
-                  Piedras y palitos manuales, cantos a ciegas, Mariquera mata-partida, reclamo de Mal dan y robo de cartas olvidadas.
-                </p>
-              </button>
+          {/* Configuración: Jugadores (2, 3 o 4) y Reglamento */}
+          <div className="space-y-3">
+            <div>
+              <span className="block text-xs font-medium text-[#B7CEC1]">
+                Jugadores en la mesa
+              </span>
+              <div className="mt-1.5 grid grid-cols-3 rounded-xl bg-[#081710] p-1 border border-[#1E3B2D]">
+                <button
+                  type="button"
+                  onClick={() => setMode('2p')}
+                  className={`min-h-10 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    mode === '2p'
+                      ? 'bg-[#193C2B] text-[#F7F1E3]'
+                      : 'text-[#8AA898]'
+                  }`}
+                >
+                  1 vs 1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('3p')}
+                  className={`min-h-10 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    mode === '3p'
+                      ? 'bg-[#193C2B] text-[#F7F1E3]'
+                      : 'text-[#8AA898]'
+                  }`}
+                >
+                  3 Jugadores
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('4p')}
+                  className={`min-h-10 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    mode === '4p'
+                      ? 'bg-[#193C2B] text-[#F7F1E3]'
+                      : 'text-[#8AA898]'
+                  }`}
+                >
+                  Parejas (4)
+                </button>
+              </div>
             </div>
+
+            <div>
+              <span className="block text-xs font-medium text-[#B7CEC1]">
+                Reglamento
+              </span>
+              <div className="mt-1.5 grid grid-cols-2 rounded-xl bg-[#081710] p-1 border border-[#1E3B2D]">
+                <button
+                  type="button"
+                  onClick={() => setPlayStyle('automatic')}
+                  className={`min-h-10 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    playStyle === 'automatic'
+                      ? 'bg-[#193C2B] text-[#F7F1E3]'
+                      : 'text-[#8AA898]'
+                  }`}
+                >
+                  Dinámico (Automático)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayStyle('manual')}
+                  className={`min-h-10 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    playStyle === 'manual'
+                      ? 'bg-[#193C2B] text-[#F7F1E3]'
+                      : 'text-[#8AA898]'
+                  }`}
+                >
+                  Tradicional (Manual)
+                </button>
+              </div>
+            </div>
+
+            <p className="text-xs leading-relaxed text-[#95B3A3]">
+              {playStyle === 'automatic'
+                ? 'Dinámico: cantos asistidos, recogida de escaleras y cuenta automática.'
+                : 'Tradicional: cobro guiado de piedras y palitos, cantos a ciegas, Mariquera y robo en mesa.'}
+            </p>
           </div>
 
-          {/* Jugadores + Botón Crear */}
-          <form onSubmit={handleCreateRoom} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+          {/* Contenido según pestaña activa */}
+          {tab === 'online' ? (
+            <div className="space-y-3.5 pt-1">
+              {/* Botón principal: Buscar partida online */}
               <button
                 type="button"
-                onClick={() => setMode('2p')}
-                className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-bold transition ${
-                  mode === '2p'
-                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
-                    : 'border-emerald-200/15 bg-[#0A251A]/70 text-emerald-100/70 hover:border-emerald-400/40'
-                }`}
+                disabled={busyAction !== null || !isOnline}
+                onClick={() => void handleFindOnlineMatch()}
+                className="btn-brass min-h-12 w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-45 cursor-pointer"
               >
-                <UserRound className="h-4 w-4" />
-                Mano a mano (2)
+                <Search className="h-4 w-4" />
+                {!isOnline
+                  ? 'Requiere conexión a internet'
+                  : busyAction === 'matchmaking'
+                    ? 'Buscando rivales disponibles...'
+                    : 'Buscar partida online'}
               </button>
-              <button
-                type="button"
-                onClick={() => setMode('4p')}
-                className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-bold transition ${
-                  mode === '4p'
-                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
-                    : 'border-emerald-200/15 bg-[#0A251A]/70 text-emerald-100/70 hover:border-emerald-400/40'
-                }`}
-              >
-                <Users className="h-4 w-4" />
-                Parejas (4)
-              </button>
-            </div>
 
-            <button
-              type="submit"
-              disabled={busyAction !== null || !isOnline}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 px-5 py-3.5 text-base font-extrabold text-[#1E1305] shadow-lg shadow-amber-500/25 transition hover:brightness-105 active:scale-[0.99] disabled:opacity-45 cursor-pointer"
-            >
-              <Flame className="h-5 w-5" />
-              {!isOnline
-                ? 'Mesa online (requiere internet)'
-                : busyAction === 'create'
-                  ? 'Armando mesa...'
-                  : 'Crear mesa online'}
-            </button>
-          </form>
+              {/* Acciones secundarias: Salón Global y Crear mesa con código */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={busyAction !== null || !isOnline}
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setShowSalon(true);
+                  }}
+                  className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#355E49] bg-[#143023] px-3 py-2.5 text-xs font-semibold text-[#F7F1E3] hover:bg-[#1B3E2E] disabled:opacity-45 cursor-pointer"
+                >
+                  <Users className="h-4 w-4 text-[#D9A438]" />
+                  Salón global
+                </button>
 
-          {/* Jugar contra Bots (4 niveles venezolanos) */}
-          <div className="rounded-2xl border border-emerald-400/25 bg-[#0A2218]/80 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-                <Bot className="h-4 w-4" />
-                Jugar contra Bots
-              </span>
-              <span className="text-[11px] text-emerald-200/65">
-                Partida instantánea
-              </span>
-            </div>
+                <button
+                  type="button"
+                  disabled={busyAction !== null || !isOnline}
+                  onClick={() => void handleCreatePrivateRoom()}
+                  className="min-h-11 rounded-xl border border-[#355E49] bg-[#143023] px-3 py-2.5 text-xs font-semibold text-[#F7F1E3] hover:bg-[#1B3E2E] disabled:opacity-45 cursor-pointer"
+                >
+                  {busyAction === 'create'
+                    ? 'Creando...'
+                    : 'Mesa con código'}
+                </button>
+              </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              {BOT_DIFFICULTIES.map((diff) => {
-                const profile = BOT_PROFILES[diff];
-                const selected = botDifficulty === diff;
-                return (
+              <div className="border-t border-[#1F3D2E] pt-3.5">
+                <label
+                  htmlFor="room-code"
+                  className="block text-xs font-medium text-[#B7CEC1]"
+                >
+                  Entrar con código de invitación
+                </label>
+                <form onSubmit={handleJoinRoom} className="mt-1.5 flex gap-2">
+                  <input
+                    id="room-code"
+                    type="text"
+                    maxLength={8}
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    placeholder="CAIDA7"
+                    className="min-h-11 flex-1 rounded-xl border border-[#274938] bg-[#081710] px-3.5 py-2.5 font-mono text-sm font-bold tracking-widest text-[#F7F1E3] uppercase placeholder:font-sans placeholder:tracking-normal placeholder:font-normal placeholder:text-[#5B7A69] focus:border-[#D9A438] focus:outline-none"
+                  />
                   <button
-                    key={diff}
-                    type="button"
-                    onClick={() => setBotDifficulty(diff)}
-                    className={`rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
-                      selected
-                        ? 'border-amber-400 bg-amber-400/15 ring-1 ring-amber-400/50'
-                        : 'border-emerald-200/15 bg-black/25 hover:border-amber-400/35'
-                    }`}
+                    type="submit"
+                    disabled={busyAction !== null || !isOnline}
+                    className="min-h-11 rounded-xl border border-[#355E49] bg-[#163526] px-5 py-2.5 text-sm font-semibold text-[#F7F1E3] hover:bg-[#1D4431] disabled:opacity-45 cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-extrabold text-amber-50 truncate">
-                        {profile.name}
-                      </span>
-                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-300">
-                        {profile.badge}
-                      </span>
-                    </div>
+                    {busyAction === 'join' ? '...' : 'Entrar'}
                   </button>
-                );
-              })}
+                </form>
+              </div>
             </div>
+          ) : (
+            <div className="space-y-4 pt-1">
+              <div className="space-y-2">
+                <span className="block text-xs font-medium text-[#B7CEC1]">
+                  Elige la dificultad del rival
+                </span>
+                <div className="space-y-1.5">
+                  {BOT_DIFFICULTIES.map((diff) => {
+                    const profile = BOT_PROFILES[diff];
+                    const trait = BOT_TRAIT[diff];
+                    const selected = botDifficulty === diff;
 
-            <button
-              type="button"
-              onClick={handlePlayAgainstBots}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/20 py-2.5 text-sm font-extrabold text-emerald-100 hover:bg-emerald-500/30 cursor-pointer"
-            >
-              <Bot className="h-4 w-4" />
-              Retar a {BOT_PROFILES[botDifficulty].name} ({mode === '2p' ? '1 vs 1' : '2 vs 2'})
-            </button>
-          </div>
+                    return (
+                      <button
+                        key={diff}
+                        type="button"
+                        onClick={() => setBotDifficulty(diff)}
+                        className={`flex min-h-13 w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                          selected
+                            ? 'border-[#D9A438] bg-[#173626]'
+                            : 'border-[#1E3B2D] bg-[#0A1C13] hover:border-[#2E5743]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#F7F1E3]">
+                            {profile.name}
+                          </p>
+                          <p className="text-xs text-[#8EAC9C]">{trait.note}</p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold ${
+                            selected
+                              ? 'bg-[#D9A438] text-[#191106]'
+                              : 'bg-[#153022] text-[#A8C3B4]'
+                          }`}
+                        >
+                          {profile.badge}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          {/* Separador */}
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-amber-400/15" />
-            <span className="mx-3 shrink text-xs font-semibold uppercase tracking-widest text-emerald-200/50">
-              o únete con código
-            </span>
-            <div className="flex-grow border-t border-amber-400/15" />
-          </div>
-
-          {/* Unirse por código */}
-          <form onSubmit={handleJoinRoom} className="flex gap-2.5">
-            <input
-              type="text"
-              maxLength={8}
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              placeholder="CÓDIGO (EJ. CAIDA7)"
-              className="flex-1 rounded-xl border border-amber-400/25 bg-[#082016] px-4 py-3 font-mono text-sm font-bold tracking-widest text-amber-100 uppercase placeholder:font-sans placeholder:tracking-normal placeholder:text-emerald-200/35 focus:border-amber-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={busyAction !== null || !isOnline}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-5 py-3 text-sm font-bold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-45 cursor-pointer"
-            >
-              {busyAction === 'join' ? '...' : 'Entrar'}
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          </form>
+              <button
+                type="button"
+                onClick={handlePlayAgainstBots}
+                className="btn-brass min-h-12 w-full rounded-xl px-5 py-3 text-sm font-bold cursor-pointer"
+              >
+                Empezar partida
+              </button>
+            </div>
+          )}
 
           {errorMsg ? (
-            <p className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-2.5 text-sm font-medium text-rose-200">
+            <p className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3.5 py-2.5 text-xs font-medium text-rose-200">
               {errorMsg}
             </p>
           ) : null}
         </section>
 
-        {/* Pie legal y cumplimiento Google Play */}
-        <footer className="flex flex-col items-center gap-2 text-center text-xs text-emerald-200/65">
-          <div className="flex flex-wrap items-center justify-center gap-4">
-            <Link
-              href="/reglas"
-              className="inline-flex items-center gap-1 hover:text-amber-300 transition"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              Reglas del juego
+        {/* Pie sobrio */}
+        <footer className="flex flex-col items-center gap-1.5 text-center text-xs text-[#89A898]">
+          <nav className="flex flex-wrap items-center justify-center gap-3.5">
+            <Link href="/tutorial" className="hover:text-[#F7F1E3] transition">
+              Tutorial
             </Link>
-            <Link
-              href="/privacidad"
-              className="inline-flex items-center gap-1 hover:text-amber-300 transition"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Política de privacidad
+            <span aria-hidden="true" className="text-[#365847]">·</span>
+            <Link href="/reglas" className="hover:text-[#F7F1E3] transition">
+              Reglas
             </Link>
-            <Link href="/terminos" className="hover:text-amber-300 transition">
-              Términos de uso
+            <span aria-hidden="true" className="text-[#365847]">·</span>
+            <Link href="/privacidad" className="hover:text-[#F7F1E3] transition">
+              Privacidad
             </Link>
-          </div>
-          <p className="text-[11px] text-emerald-200/45">
-            Juego tradicional gratuito de entretenimiento · Sin apuestas ni dinero real.
+            <span aria-hidden="true" className="text-[#365847]">·</span>
+            <Link href="/terminos" className="hover:text-[#F7F1E3] transition">
+              Términos
+            </Link>
+          </nav>
+          <p className="text-[11px] text-[#668575]">
+            Juego tradicional gratuito · Sin apuestas ni dinero real
           </p>
         </footer>
       </div>
+
+      <LeaderboardModal
+        open={showLeaderboard}
+        onClose={() => setShowLeaderboard(false)}
+        isOnline={isOnline}
+      />
+
+      <GlobalSalonModal
+        open={showSalon}
+        onClose={() => setShowSalon(false)}
+        nickname={nickname}
+        mode={mode}
+        playStyle={playStyle}
+        onRequireNickname={requireValidNickname}
+      />
     </main>
   );
 }

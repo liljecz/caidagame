@@ -34,8 +34,19 @@ export type RoomRow = {
   host_id: string;
   mode: PlayerCountMode;
   status: RoomStatus;
+  is_public?: boolean;
   settings: RoomSettings;
   created_at: string;
+  updated_at: string;
+};
+
+export type PlayerStatsRow = {
+  user_id: string;
+  nickname: string;
+  matches_played: number;
+  matches_won: number;
+  total_points_scored: number;
+  rating: number;
   updated_at: string;
 };
 
@@ -171,6 +182,14 @@ export type Database = {
           updated_at?: string;
         };
         Update: Partial<MatchSecretsRow>;
+        Relationships: [];
+      };
+      player_stats: {
+        Row: PlayerStatsRow;
+        Insert: Omit<PlayerStatsRow, 'updated_at'> & {
+          updated_at?: string;
+        };
+        Update: Partial<PlayerStatsRow>;
         Relationships: [];
       };
     };

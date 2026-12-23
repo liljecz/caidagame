@@ -1,31 +1,56 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: 'Segoe UI', ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: Georgia, 'Palatino Linotype', 'Book Antiqua', ui-serif, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
 }
 
 :root {
-  --tapete-deep: #082419;
-  --tapete-felt: #0f3d29;
-  --mahogany: #2c1810;
-  --gold-accent: #d4af37;
+  --tapete-deep: #0b261a;
+  --tapete-felt: #113826;
+  --panel-surface: #0e2319;
+  --panel-raised: #143023;
+  --panel-border: #254636;
+  --wood-rail: #2b1810;
+  --brass: #d9a438;
+  --brass-edge: #936b18;
   --ivory-card: #fbf7ec;
 }
 
+body {
+  background-color: var(--tapete-deep);
+  color: #f5f0e4;
+}
+
 .tapete-surface {
-  background:
-    radial-gradient(ellipse at 50% 35%, rgba(22, 92, 60, 0.78) 0%, rgba(12, 54, 36, 0.92) 55%, rgba(6, 28, 19, 1) 100%);
+  background-color: #0b261a;
+  background-image:
+    radial-gradient(circle at 50% 28%, rgba(23, 82, 55, 0.55) 0%, rgba(11, 38, 26, 0.98) 72%);
 }
 
 .mahogany-frame {
   box-shadow:
-    inset 0 0 0 1px rgba(212, 175, 55, 0.22),
-    0 20px 50px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 248, 225, 0.06),
+    0 14px 32px rgba(0, 0, 0, 0.45);
+}
+
+.btn-brass {
+  background-color: #d9a438;
+  color: #191106;
+  border-bottom: 2px solid #8f6715;
+  transition: background-color 140ms ease, transform 80ms ease;
+}
+
+.btn-brass:hover:not(:disabled) {
+  background-color: #e4b149;
+}
+
+.btn-brass:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .card-ivory-shadow {
   box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.35),
-    0 1px 2px rgba(0, 0, 0, 0.25);
+    0 5px 12px rgba(0, 0, 0, 0.36),
+    0 1px 2px rgba(0, 0, 0, 0.28);
 }

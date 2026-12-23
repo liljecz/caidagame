@@ -29,8 +29,8 @@ const ECHADO_TABLE_OFFSETS = [
 ] as const;
 
 /**
- * Coreografía visual del Repartidor lanzando las 4 cartas a la mesa (si es Echado)
- * y repartiendo 3 cartas voladoras a cada jugador sentado alrededor del tapete.
+ * Coreografía pausada y natural del Repartidor echando las 4 cartas a la mesa
+ * y repartiendo una por una las 3 cartas a cada jugador alrededor del tapete.
  */
 export function DealingOverlay({
   deal,
@@ -39,10 +39,15 @@ export function DealingOverlay({
 }) {
   useEffect(() => {
     if (!deal) return;
-    const totalCards =
-      (deal.includeTableEchado ? 4 : 0) + deal.targetSlots.length * 3;
-    for (let i = 0; i < totalCards; i += 1) {
-      playDealCardSound(i * 65);
+    if (deal.includeTableEchado) {
+      for (let i = 0; i < 4; i += 1) {
+        playDealCardSound(i * 220);
+      }
+    }
+    const baseMs = deal.includeTableEchado ? 1050 : 120;
+    const handCards = deal.targetSlots.length * 3;
+    for (let step = 0; step < handCards; step += 1) {
+      playDealCardSound(baseMs + step * 145);
     }
   }, [deal]);
 
@@ -53,21 +58,22 @@ export function DealingOverlay({
           key={deal.id}
           initial={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={{ duration: 0.25 }}
           className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center overflow-hidden"
         >
-          {/* Insignia del Crupier / Repartidor en acción */}
+          {/* Insignia del Repartidor en acción */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.75, y: -10 }}
+            initial={{ opacity: 0, scale: 0.9, y: -10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            className="absolute top-3 z-40 rounded-full border border-amber-300/70 bg-[#1B1007]/90 px-4 py-1 text-xs font-black uppercase tracking-wider text-amber-300 shadow-lg"
+            exit={{ opacity: 0, scale: 0.9 }}
+            className="absolute top-3 z-40 rounded-full border border-[#D9A438]/70 bg-[#130D06]/95 px-4 py-1 text-xs font-bold tracking-wide text-[#F3D999] shadow-lg"
           >
             {deal.includeTableEchado
-              ? 'El Repartidor echa la mesa y reparte...'
+              ? 'El Repartidor echa las 4 en mesa y reparte...'
               : 'Repartiendo 3 cartas a cada jugador...'}
           </motion.div>
 
-          {/* 1. Cartas volando del Repartidor al centro de la mesa (Echado de 4 cartas) */}
+          {/* 1. Cartas volando pausadamente del Repartidor al centro de la mesa (Echado) */}
           {deal.includeTableEchado
             ? ECHADO_TABLE_OFFSETS.map((target, idx) => {
                 const origin = SLOT_COORDS[deal.dealerSlot];
@@ -78,20 +84,20 @@ export function DealingOverlay({
                       opacity: 0,
                       x: origin.x,
                       y: origin.y,
-                      scale: 0.55,
-                      rotate: -35,
+                      scale: 0.6,
+                      rotate: -28,
                     }}
                     animate={{
                       opacity: [0, 1, 1, 0],
                       x: [origin.x, target.x, target.x],
                       y: [origin.y, target.y, target.y],
-                      scale: [0.55, 0.95, 1],
-                      rotate: [-35, target.rotate, 0],
+                      scale: [0.6, 0.96, 1],
+                      rotate: [-28, target.rotate, 0],
                     }}
                     transition={{
-                      duration: 0.62,
-                      delay: idx * 0.09,
-                      ease: 'easeOut',
+                      duration: 0.92,
+                      delay: idx * 0.22,
+                      ease: [0.22, 1, 0.36, 1],
                     }}
                     className="absolute"
                   >
@@ -101,12 +107,12 @@ export function DealingOverlay({
               })
             : null}
 
-          {/* 2. Tres cartas volando desde el mazo del Repartidor hacia cada jugador */}
+          {/* 2. Tres cartas volando con cadencia natural hacia cada jugador */}
           {deal.targetSlots.flatMap((slot, pIdx) =>
             [0, 1, 2].map((cardNum) => {
               const origin = SLOT_COORDS[deal.dealerSlot];
               const dest = SLOT_COORDS[slot];
-              const baseDelay = deal.includeTableEchado ? 0.38 : 0.04;
+              const baseDelay = deal.includeTableEchado ? 1.05 : 0.12;
               const stepIndex = cardNum * deal.targetSlots.length + pIdx;
 
               return (
@@ -116,20 +122,20 @@ export function DealingOverlay({
                     opacity: 0,
                     x: origin.x,
                     y: origin.y,
-                    scale: 0.5,
+                    scale: 0.55,
                     rotate: 0,
                   }}
                   animate={{
                     opacity: [0, 1, 1, 0],
                     x: [origin.x, dest.x + (cardNum - 1) * 18],
                     y: [origin.y, dest.y],
-                    scale: [0.5, 0.88, 0.82],
-                    rotate: [0, (cardNum - 1) * 14 + 180],
+                    scale: [0.55, 0.9, 0.85],
+                    rotate: [0, (cardNum - 1) * 12 + 180],
                   }}
                   transition={{
-                    duration: 0.55,
-                    delay: baseDelay + stepIndex * 0.065,
-                    ease: 'easeInOut',
+                    duration: 0.86,
+                    delay: baseDelay + stepIndex * 0.145,
+                    ease: [0.25, 0.9, 0.35, 1],
                   }}
                   className="absolute"
                 >

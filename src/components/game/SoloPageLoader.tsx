@@ -19,7 +19,9 @@ export function SoloPageLoader() {
     ? (rawDiff as BotDifficulty)
     : 'medium';
 
-  const mode: PlayerCountMode = searchParams.get('mode') === '4p' ? '4p' : '2p';
+  const rawMode = searchParams.get('mode');
+  const mode: PlayerCountMode =
+    rawMode === '4p' ? '4p' : rawMode === '3p' ? '3p' : '2p';
   const playStyle: PlayStyleMode =
     searchParams.get('style') === 'manual' ? 'manual' : 'automatic';
 

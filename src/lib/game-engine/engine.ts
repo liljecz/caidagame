@@ -5,6 +5,7 @@ import {
 } from './cantos';
 import {
   createDefaultRoomSettings,
+  getActiveTeams,
   getNextSeat,
   getPlayerCount,
   getTeamForSeat,
@@ -59,7 +60,7 @@ function buildDefaultPlayers(mode: PlayerCountMode): PlayerSeatInfo[] {
     list.push({
       seat,
       playerId: `player-${seat}`,
-      team: getTeamForSeat(seat),
+      team: getTeamForSeat(seat, mode),
     });
   }
   return list;
@@ -149,16 +150,16 @@ export function createInitialMatch({
     deck,
     tableCards: [],
     hands: { 0: [], 1: [], 2: [], 3: [] },
-    capturedCards: { A: [], B: [] },
+    capturedCards: { A: [], B: [], C: [] },
     lastCaptureTeam: null,
     lastPlayedCard: null,
-    scores: { A: 0, B: 0 },
+    scores: { A: 0, B: 0, C: 0 },
     dealNumber: 0,
     roundCantos: [],
     roundCantosSettled: false,
     cantoTurnSeat: manoSeat,
     winnerTeam: null,
-    manual: createInitialManualState(settings.targetScore),
+    manual: createInitialManualState(settings.targetScore, mode),
     lastEvent: null,
   };
 }
@@ -250,6 +251,7 @@ export function applyEchado(
     settings: state.settings,
     isEndOfDeck: false,
     latestScoringTeam: echado.totalPointsEarned > 0 ? echado.awardedTeam : null,
+    mode: state.mode,
   });
 
   return {
@@ -299,7 +301,7 @@ export function applyClaimMalDan(
     throw new Error('El reclamo manual de "Mal dan" solo aplica en Modo Manual.');
   }
 
-  const claimerTeam = getTeamForSeat(claimerSeat);
+  const claimerTeam = getTeamForSeat(claimerSeat, state.mode);
 
   // Caso 1: Cartas duplicadas en las 4 cartas iniciales del echado antes de jugar la primera carta
   if (
@@ -454,6 +456,7 @@ export function applyCantoDeclaration(
     action,
     declaredType,
     settings: state.settings,
+    mode: state.mode,
   });
 
   const nextDeclarations = [...state.roundCantos, declaration];
@@ -544,6 +547,7 @@ export function applyCantoDeclaration(
     settings: state.settings,
     isEndOfDeck: false,
     latestScoringTeam: resolution.winner?.team ?? null,
+    mode: state.mode,
   });
 
   return {
@@ -622,7 +626,7 @@ export function applyPlayCard(
   const playedCard = playerHand[cardIndex]!;
   const playerInfo = state.players.find((p) => p.seat === seat);
   const playerId = playerInfo?.playerId ?? `player-${seat}`;
-  const team = getTeamForSeat(seat);
+  const team = getTeamForSeat(seat, state.mode);
   const nextTurnNumber = state.turnNumber + 1;
 
   // Expirar piedras olvidadas de vueltas anteriores y cerrar ventana de mal dan inicial
@@ -640,6 +644,7 @@ export function applyPlayCard(
     lastPlayedCard: state.lastPlayedCard,
     settings: state.settings,
     turnNumber: nextTurnNumber,
+    mode: state.mode,
     manualSelectedTableCardIds,
   });
 
@@ -717,6 +722,7 @@ export function applyPlayCard(
     settings: state.settings,
     isEndOfDeck: false,
     latestScoringTeam: playResult.totalPointsEarned > 0 ? team : null,
+    mode: state.mode,
   });
 
   if (midHandWinner) {
@@ -789,6 +795,7 @@ export function applyPlayCard(
     settings: state.settings,
     isEndOfDeck: false,
     latestScoringTeam: settledCantoWinnerTeam ?? team,
+    mode: state.mode,
   });
 
   if (postDealCantoWinner) {
@@ -840,12 +847,14 @@ export function applyPlayCard(
     };
   }
 
-  // El mazo se agotó por completo: ejecutar conteo final de cartas (> 20)
+  // El mazo se agotó por completo: ejecutar conteo final de cartas (> 20 en 2p/4p, > 14/13/13 en 3p)
   const endScoring = calculateDeckEndScoring({
     tableCards: playResult.remainingTableCards,
     capturedCards: nextCapturedCards,
     lastCaptureTeam: nextLastCaptureTeam,
-    fallbackSweeperTeam: getTeamForSeat(state.dealerSeat),
+    fallbackSweeperTeam: getTeamForSeat(state.dealerSeat, state.mode),
+    mode: state.mode,
+    dealerSeat: state.dealerSeat,
   });
 
   // Limpiamos cartas olvidadas en mesa porque el último en recoger barrió los sobrantes
@@ -854,7 +863,7 @@ export function applyPlayCard(
     forgottenTableCards: [],
   };
 
-  for (const t of ['A', 'B'] as const) {
+  for (const t of getActiveTeams(state.mode)) {
     const bonus = endScoring.bonusPoints[t];
     if (bonus > 0) {
       const awarded = awardPointsToMatch({
@@ -876,12 +885,8 @@ export function applyPlayCard(
     scores: nextScores,
     settings: state.settings,
     isEndOfDeck: true,
-    latestScoringTeam:
-      endScoring.bonusPoints.A > endScoring.bonusPoints.B
-        ? 'A'
-        : endScoring.bonusPoints.B > endScoring.bonusPoints.A
-          ? 'B'
-          : team,
+    latestScoringTeam: team,
+    mode: state.mode,
   });
 
   return {
@@ -942,7 +947,7 @@ export function startNextDeckRound(
     deck,
     tableCards: [],
     hands: { 0: [], 1: [], 2: [], 3: [] },
-    capturedCards: { A: [], B: [] },
+    capturedCards: { A: [], B: [], C: [] },
     lastCaptureTeam: null,
     lastPlayedCard: null,
     dealNumber: 0,

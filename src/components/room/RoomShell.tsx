@@ -486,6 +486,19 @@ export function RoomShell({ code }: RoomShellProps) {
   const handleSendReaction = useCallback(
     (reaction: BroadcastReactionType) => {
       const me = players.find((p) => p.user_id === userId);
+      const myName = me?.nickname ?? 'Tú';
+
+      // Mostrar inmediatamente la reacción propia en pantalla (Broadcast tiene self=false por defecto)
+      const localItem: FloatingReaction = {
+        id: `${Date.now()}-${Math.random()}`,
+        nickname: myName,
+        emoji: REACTION_EMOJI[reaction] ?? '🔥',
+      };
+      setReactions((prev) => [...prev.slice(-4), localItem]);
+      window.setTimeout(() => {
+        setReactions((prev) => prev.filter((r) => r.id !== localItem.id));
+      }, 2600);
+
       if (!channelRef.current || !me) return;
       const payload: RoomBroadcastPayload = {
         kind: 'reaction',
@@ -577,7 +590,12 @@ export function RoomShell({ code }: RoomShellProps) {
               ¡Siéntate a jugar!
             </h1>
             <p className="mt-1 text-xs text-emerald-100/75">
-              {room.mode === '2p' ? '1 vs 1' : '2 vs 2 Parejas'} ·{' '}
+              {room.mode === '2p'
+                ? '1 vs 1'
+                : room.mode === '3p'
+                  ? '3 Jugadores'
+                  : '2 vs 2 Parejas'}{' '}
+              ·{' '}
               {room.settings.playStyle === 'manual'
                 ? 'Modo Tradicional (Piedras y Palitos)'
                 : 'Modo Dinámico Automático'}

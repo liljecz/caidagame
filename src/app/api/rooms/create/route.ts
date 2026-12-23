@@ -32,17 +32,37 @@ export async function POST(request: Request) {
     let createdRoom: RoomRow | null = null;
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const code = generateRoomCode(6);
-      const { data, error } = await admin
+      const insertPayload = {
+        code,
+        host_id: user.id,
+        mode: body.mode,
+        status: 'waiting' as const,
+        settings,
+        ...(body.isPublic ? { is_public: true } : {}),
+      };
+
+      let { data, error } = await admin
         .from('rooms')
-        .insert({
-          code,
-          host_id: user.id,
-          mode: body.mode,
-          status: 'waiting',
-          settings,
-        })
+        .insert(insertPayload)
         .select('*')
         .single();
+
+      // Fallback si la columna is_public aún no fue creada en Supabase
+      if (error && body.isPublic && error.code === '42703') {
+        const retry = await admin
+          .from('rooms')
+          .insert({
+            code,
+            host_id: user.id,
+            mode: body.mode,
+            status: 'waiting',
+            settings,
+          })
+          .select('*')
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (!error && data) {
         createdRoom = data as RoomRow;
@@ -65,7 +85,7 @@ export async function POST(request: Request) {
         user_id: user.id,
         nickname: body.nickname,
         seat: 0,
-        team: getTeamForSeat(0),
+        team: getTeamForSeat(0, body.mode),
         is_ready: true,
         connected: true,
       })

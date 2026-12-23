@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { RotateCcw } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   applyCantoDeclaration,
   applyClaimMalDan,
@@ -10,7 +10,6 @@ import {
   applyManualClaimPiedras,
   applyPlayCard,
   applyStealForgottenCards,
-  BOT_PROFILES,
   createDefaultRoomSettings,
   createInitialMatch,
   decideBotCanto,
@@ -33,6 +32,7 @@ import {
 } from '@/lib/game-engine';
 import {
   serializeMatchStateToRows,
+  type BroadcastReactionType,
   type GameStateRow,
   type RoomPlayerRow,
   type RoomRow,
@@ -45,6 +45,7 @@ import {
 } from '@/lib/audio/sounds';
 import { GameTable } from '@/components/game/GameTable';
 import { EventBanner, type ActiveBanner } from '@/components/game/EventBanner';
+import { recordLocalBotMatchResult } from '@/lib/stats/local-stats';
 
 interface SoloGameClientProps {
   readonly nickname: string;
@@ -55,6 +56,25 @@ interface SoloGameClientProps {
 
 const SOLO_ROOM_ID = '00000000-0000-4000-8000-000000000001';
 const HUMAN_USER_ID = 'local-human-player';
+
+const SOLO_REACTION_META: Record<
+  BroadcastReactionType,
+  { readonly emoji: string; readonly label: string }
+> = {
+  fuego: { emoji: '🔥', label: '¡Candela!' },
+  arepa: { emoji: '🫓', label: '¡Toma tu arepa!' },
+  zapato: { emoji: '👟', label: '¡Huele a zapato!' },
+  risa: { emoji: '😂', label: '¡Jajaja!' },
+  aplauso: { emoji: '👏', label: '¡Buena esa!' },
+  mal_dan: { emoji: '🚨', label: '¡Mal dan!' },
+};
+
+interface SoloFloatingReaction {
+  readonly id: string;
+  readonly nickname: string;
+  readonly emoji: string;
+  readonly label: string;
+}
 
 function buildSoloBanner(event: GameEvent): ActiveBanner | null {
   switch (event.type) {
@@ -162,7 +182,7 @@ function buildInitialSoloMatch(
     return {
       seat,
       playerId: seat === 0 ? HUMAN_USER_ID : `bot-seat-${seat}`,
-      team: getTeamForSeat(seat),
+      team: getTeamForSeat(seat, mode),
     };
   });
 
@@ -192,10 +212,20 @@ export function SoloGameClient({
     new Date().toISOString()
   );
   const [banner, setBanner] = useState<ActiveBanner | null>(null);
+  const [selectingSeat, setSelectingSeat] = useState<SeatIndex | null>(null);
+  const [reactions, setReactions] = useState<SoloFloatingReaction[]>([]);
   const bannerTimerRef = useRef<number | null>(null);
+  const botReplyTimerRef = useRef<number | null>(null);
+  const statsRecordedRef = useRef<boolean>(false);
 
-  const profile = BOT_PROFILES[difficulty];
   const playerCount = getPlayerCount(mode);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+      if (botReplyTimerRef.current) window.clearTimeout(botReplyTimerRef.current);
+    };
+  }, []);
 
   const triggerEventFeedback = useCallback((event: GameEvent | null) => {
     if (!event) return;
@@ -224,19 +254,31 @@ export function SoloGameClient({
 
   const commitState = useCallback(
     (next: MatchState) => {
+      setSelectingSeat(null);
       setMatchState(next);
       setTurnTimestamp(new Date().toISOString());
       triggerEventFeedback(next.lastEvent);
+
+      if (next.phase === 'game_over' && !statsRecordedRef.current) {
+        statsRecordedRef.current = true;
+        recordLocalBotMatchResult({
+          nickname,
+          won: next.winnerTeam === 'A',
+          myPoints: next.scores.A,
+          difficulty,
+        });
+      }
     },
-    [triggerEventFeedback]
+    [triggerEventFeedback, nickname, difficulty]
   );
 
-  // Turnos automáticos de los Bots (asientos 1..3)
+  // Turnos automáticos de los Bots (asientos 1..3) con cadencia natural y pre-selección visible
   useEffect(() => {
     if (
       matchState.phase === 'round_end' ||
       matchState.phase === 'game_over'
     ) {
+      setSelectingSeat(null);
       return;
     }
 
@@ -245,15 +287,36 @@ export function SoloGameClient({
         ? matchState.cantoTurnSeat
         : matchState.currentTurnSeat;
 
-    if (activeSeat === 0) return;
+    if (activeSeat === 0) {
+      setSelectingSeat(null);
+      return;
+    }
 
-    const delayMs = difficulty === 'easy' ? 620 : 820;
+    // Si acaba de ocurrir un reparto nuevo, esperar a que termine la animación de repartir
+    const justDealt =
+      matchState.phase === 'cantos' && matchState.roundCantos.length === 0;
+    const baseWaitMs = justDealt
+      ? matchState.dealNumber === 1
+        ? 2500
+        : 1950
+      : 0;
+
+    const selectTimer =
+      matchState.phase === 'playing'
+        ? window.setTimeout(() => {
+            setSelectingSeat(activeSeat);
+          }, baseWaitMs + 280)
+        : null;
+
+    const actionDelayMs =
+      baseWaitMs + (matchState.phase === 'playing' ? 1150 : 780);
+
     const timer = window.setTimeout(() => {
       let working = matchState;
 
-      // En Modo Manual, los bots atentos (medio/difícil/ultra) cobran sus piedras y roban cartas olvidadas
+      // En Modo Manual, los bots atentos cobran sus piedras y roban cartas olvidadas
       if (working.settings.playStyle === 'manual') {
-        const botTeam = getTeamForSeat(activeSeat);
+        const botTeam = getTeamForSeat(activeSeat, mode);
         const unclaimed = getAvailableUnclaimedPoints(working.manual, botTeam);
         if (unclaimed > 0 && difficulty !== 'easy') {
           const claimRes = applyManualClaimPiedras(working, activeSeat, unclaimed);
@@ -305,10 +368,13 @@ export function SoloGameClient({
           })
         );
       }
-    }, delayMs);
+    }, actionDelayMs);
 
-    return () => window.clearTimeout(timer);
-  }, [matchState, difficulty, commitState]);
+    return () => {
+      if (selectTimer !== null) window.clearTimeout(selectTimer);
+      window.clearTimeout(timer);
+    };
+  }, [matchState, difficulty, mode, commitState]);
 
   const players: RoomPlayerRow[] = useMemo(() => {
     const now = new Date().toISOString();
@@ -321,7 +387,7 @@ export function SoloGameClient({
         nickname:
           seat === 0 ? nickname : getBotSeatNickname(difficulty, seat, mode),
         seat,
-        team: getTeamForSeat(seat),
+        team: getTeamForSeat(seat, mode),
         is_ready: true,
         connected: true,
         joined_at: now,
@@ -336,6 +402,7 @@ export function SoloGameClient({
       code: 'BOTS',
       host_id: HUMAN_USER_ID,
       mode,
+      is_public: false,
       status: matchState.phase === 'game_over' ? 'finished' : 'playing',
       settings: matchState.settings,
       created_at: now,
@@ -433,29 +500,81 @@ export function SoloGameClient({
     [matchState, commitState]
   );
 
+  const pushReactionToast = useCallback((item: SoloFloatingReaction) => {
+    setReactions((prev) => [...prev.slice(-3), item]);
+    window.setTimeout(() => {
+      setReactions((prev) => prev.filter((r) => r.id !== item.id));
+    }, 2600);
+  }, []);
+
+  const handleSoloReaction = useCallback(
+    (reaction: BroadcastReactionType) => {
+      const meta = SOLO_REACTION_META[reaction] ?? SOLO_REACTION_META.fuego;
+      pushReactionToast({
+        id: `me-${Date.now()}-${Math.random()}`,
+        nickname,
+        emoji: meta.emoji,
+        label: meta.label,
+      });
+
+      // Respuesta pícara de uno de los bots de la mesa para darle vida a la partida
+      if (botReplyTimerRef.current) {
+        window.clearTimeout(botReplyTimerRef.current);
+      }
+      botReplyTimerRef.current = window.setTimeout(() => {
+        const botSeats = players.filter((p) => p.seat !== 0);
+        if (botSeats.length === 0) return;
+        const responder =
+          botSeats[Math.floor(Math.random() * botSeats.length)]!;
+        const pool: readonly BroadcastReactionType[] =
+          reaction === 'aplauso'
+            ? ['aplauso', 'fuego']
+            : reaction === 'zapato' || reaction === 'arepa'
+              ? ['risa', 'fuego']
+              : ['risa', 'aplauso', 'fuego'];
+        const chosen = pool[Math.floor(Math.random() * pool.length)]!;
+        const botMeta = SOLO_REACTION_META[chosen];
+        pushReactionToast({
+          id: `bot-${Date.now()}-${Math.random()}`,
+          nickname: responder.nickname,
+          emoji: botMeta.emoji,
+          label: botMeta.label,
+        });
+      }, 750);
+    },
+    [nickname, players, pushReactionToast]
+  );
+
   function handleResetMatch() {
+    statsRecordedRef.current = false;
+    setSelectingSeat(null);
     setBanner(null);
+    setReactions([]);
     setMatchState(buildInitialSoloMatch(mode, playStyle));
     setTurnTimestamp(new Date().toISOString());
   }
 
   return (
-    <div className="tapete-surface relative min-h-screen overflow-x-hidden">
+    <div className="tapete-surface relative min-h-[100dvh] overflow-x-hidden">
       <EventBanner banner={banner} />
 
-      {/* Barra superior informativa de modo Bots + Revancha */}
-      <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-3 pt-2.5 sm:px-5 text-xs">
-        <span className="rounded-full border border-amber-400/35 bg-black/35 px-3 py-1 font-bold text-amber-200">
-          Modo Práctica · Rival: <strong className="text-amber-300">{profile.name}</strong> ({profile.badge})
-        </span>
-        <button
-          type="button"
-          onClick={handleResetMatch}
-          className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-400/15 px-3 py-1 font-bold text-amber-200 hover:bg-amber-400/25 cursor-pointer"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reiniciar mesa
-        </button>
+      {/* Reacciones flotantes animadas en modo Bots */}
+      <div className="pointer-events-none fixed bottom-36 right-3 sm:right-5 z-40 flex flex-col items-end gap-1.5">
+        <AnimatePresence>
+          {reactions.map((r) => (
+            <motion.div
+              key={r.id}
+              initial={{ opacity: 0, y: 14, scale: 0.84 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -14 }}
+              className="rounded-full border border-[#D9A438]/60 bg-[#0D2318]/95 px-3 py-1.5 text-xs font-bold text-[#F7F1E3] shadow-xl"
+            >
+              <span className="mr-1.5 text-base">{r.emoji}</span>
+              <span className="text-[#F3D999]">{r.nickname}:</span>{' '}
+              <span className="font-medium text-[#DCE8E1]">{r.label}</span>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
 
       <GameTable
@@ -464,10 +583,12 @@ export function SoloGameClient({
         gameState={gameStateRow}
         myHand={matchState.hands[0]}
         currentUserId={HUMAN_USER_ID}
-        onSendReaction={() => {}}
+        selectingSeat={selectingSeat}
+        onSendReaction={handleSoloReaction}
         onRefresh={async () => {}}
         onLeaveRoom={async () => router.push('/')}
         onCloseRoom={async () => router.push('/')}
+        onRematch={handleResetMatch}
         customPostAction={customPostAction}
       />
     </div>

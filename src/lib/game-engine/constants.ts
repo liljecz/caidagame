@@ -123,16 +123,31 @@ export function getCaidaVisualTier(
   }
 }
 
-export function getPlayerCount(mode: PlayerCountMode): 2 | 4 {
-  return mode === '2p' ? 2 : 4;
+export function getPlayerCount(mode: PlayerCountMode): 2 | 3 | 4 {
+  if (mode === '2p') return 2;
+  if (mode === '3p') return 3;
+  return 4;
 }
 
 /**
  * En 2p: asiento 0 = A, asiento 1 = B.
- * En 4p: parejas cruzadas: asientos 0 y 2 = A, asientos 1 y 3 = B.
+ * En 3p (individual): asiento 0 = A, asiento 1 = B, asiento 2 = C.
+ * En 4p (parejas cruzadas): asientos 0 y 2 = A, asientos 1 y 3 = B.
  */
-export function getTeamForSeat(seat: SeatIndex): TeamId {
+export function getTeamForSeat(
+  seat: SeatIndex,
+  mode: PlayerCountMode = '4p'
+): TeamId {
+  if (mode === '3p') {
+    if (seat === 0) return 'A';
+    if (seat === 1) return 'B';
+    return 'C';
+  }
   return seat % 2 === 0 ? 'A' : 'B';
+}
+
+export function getActiveTeams(mode: PlayerCountMode): readonly TeamId[] {
+  return mode === '3p' ? (['A', 'B', 'C'] as const) : (['A', 'B'] as const);
 }
 
 export function getNextSeat(seat: SeatIndex, mode: PlayerCountMode): SeatIndex {

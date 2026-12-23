@@ -42,6 +42,7 @@ export function serializeMatchStateToRows(
     unclaimedPointsByTeam: {
       A: getAvailableUnclaimedPoints(state.manual, 'A'),
       B: getAvailableUnclaimedPoints(state.manual, 'B'),
+      C: getAvailableUnclaimedPoints(state.manual, 'C'),
     },
   };
 
@@ -55,10 +56,15 @@ export function serializeMatchStateToRows(
     current_turn_seat: state.currentTurnSeat,
     canto_turn_seat: state.cantoTurnSeat,
     dealer_seat: state.dealerSeat,
-    scores: { A: state.scores.A, B: state.scores.B },
+    scores: {
+      A: state.scores.A ?? 0,
+      B: state.scores.B ?? 0,
+      C: state.scores.C ?? 0,
+    },
     captured_counts: {
       A: state.capturedCards.A.length,
       B: state.capturedCards.B.length,
+      C: (state.capturedCards.C ?? []).length,
     },
     last_capture_team: state.lastCaptureTeam,
     deck_remaining_count: state.deck.length,
@@ -84,6 +90,7 @@ export function serializeMatchStateToRows(
       captured_cards: {
         A: state.capturedCards.A,
         B: state.capturedCards.B,
+        C: state.capturedCards.C ?? [],
       },
       secret_round_cantos: state.roundCantos,
       manual_secret_state: state.manual,
@@ -153,12 +160,14 @@ export function rehydrateMatchStateFromRows({
     capturedCards: {
       A: matchSecrets.captured_cards.A ?? [],
       B: matchSecrets.captured_cards.B ?? [],
+      C: matchSecrets.captured_cards.C ?? [],
     },
     lastCaptureTeam: gameState.last_capture_team,
     lastPlayedCard: gameState.last_played_card,
     scores: {
       A: gameState.scores.A ?? 0,
       B: gameState.scores.B ?? 0,
+      C: gameState.scores.C ?? 0,
     },
     dealNumber: gameState.deal_number,
     roundCantos: matchSecrets.secret_round_cantos,

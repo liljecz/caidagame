@@ -466,24 +466,80 @@ describe('5. Conteo Final del Mazo (Carteo > 20) y Partida Completa de 40 Cartas
       capturedCards: {
         A: deck.slice(3, 26), // 23 cartas + 3 sobrantes = 26 -> +6 pts
         B: deck.slice(26, 40), // 14 cartas -> 0 pts
+        C: [],
       },
       lastCaptureTeam: 'A',
     });
 
-    expect(resWinA.counts).toEqual({ A: 26, B: 14 });
-    expect(resWinA.bonusPoints).toEqual({ A: 6, B: 0 });
+    expect(resWinA.counts).toEqual({ A: 26, B: 14, C: 0 });
+    expect(resWinA.bonusPoints).toEqual({ A: 6, B: 0, C: 0 });
 
     const resTie = calculateDeckEndScoring({
       tableCards: [],
       capturedCards: {
         A: deck.slice(0, 20),
         B: deck.slice(20, 40),
+        C: [],
       },
       lastCaptureTeam: 'B',
     });
 
-    expect(resTie.counts).toEqual({ A: 20, B: 20 });
-    expect(resTie.bonusPoints).toEqual({ A: 0, B: 0 });
+    expect(resTie.counts).toEqual({ A: 20, B: 20, C: 0 });
+    expect(resTie.bonusPoints).toEqual({ A: 0, B: 0, C: 0 });
+  });
+
+  it('ejecuta un mazo completo de 40 cartas en modo 3 jugadores (4 repartos exactos y carteo 14/13/13)', () => {
+    const deck = createSpanishDeck();
+    // Carteo oficial 3 jugadores con repartidor en asiento 0 (Equipo A -> base 14; B y C -> base 13)
+    const carteo3p = calculateDeckEndScoring({
+      tableCards: [],
+      capturedCards: {
+        A: deck.slice(0, 16), // 16 - 14 = +2 pts
+        B: deck.slice(16, 31), // 15 - 13 = +2 pts
+        C: deck.slice(31, 40), // 9 <= 13 = 0 pts
+      },
+      lastCaptureTeam: 'B',
+      mode: '3p',
+      dealerSeat: 0,
+    });
+    expect(carteo3p.counts).toEqual({ A: 16, B: 15, C: 9 });
+    expect(carteo3p.bonusPoints).toEqual({ A: 2, B: 2, C: 0 });
+
+    const rng = createSeededRng(3030);
+    let state = createInitialMatch({
+      mode: '3p',
+      dealerSeat: 0,
+      settings: { targetScore: 100 },
+      rng,
+    });
+
+    state = applyEchado(state, { direction: '1-4', rng });
+    expect(state.phase).toBe('cantos');
+    expect(state.deck).toHaveLength(27); // 40 - 4 mesa - 9 repartidas = 27 (quedan 3 repartos de 9)
+
+    for (let dealRound = 0; dealRound < 4; dealRound += 1) {
+      expect(state.phase).toBe('cantos');
+      for (let p = 0; p < 3; p += 1) {
+        state = applyCantoDeclaration(state, {
+          seat: state.cantoTurnSeat,
+          action: 'declare',
+        });
+      }
+      expect(state.phase).toBe('playing');
+
+      for (let turn = 0; turn < 9; turn += 1) {
+        const seat = state.currentTurnSeat;
+        const firstCard = state.hands[seat][0]!;
+        state = applyPlayCard(state, { seat, cardId: firstCard.id });
+      }
+    }
+
+    expect(state.phase).toBe('round_end');
+    expect(
+      state.capturedCards.A.length +
+        state.capturedCards.B.length +
+        state.capturedCards.C.length
+    ).toBe(40);
   });
 
   it('ejecuta un mazo completo de 40 cartas en 4 jugadores (3 repartos) conservando todas las cartas', () => {

@@ -12,6 +12,7 @@ import type {
   CardValue,
   ForgottenCardEntry,
   LastPlayedCardInfo,
+  PlayerCountMode,
   RoomSettings,
   SeatIndex,
   TeamId,
@@ -62,6 +63,7 @@ export interface ResolveCardPlayParams {
   readonly lastPlayedCard: LastPlayedCardInfo | null;
   readonly settings: RoomSettings;
   readonly turnNumber: number;
+  readonly mode?: PlayerCountMode;
   /**
    * En Modo Manual Tradicional, IDs de las cartas de la mesa que el jugador tocó para recoger.
    * - Si se omite (`undefined`), recoge la escalera completa disponible.
@@ -98,9 +100,10 @@ export function resolveCardPlay({
   lastPlayedCard,
   settings,
   turnNumber,
+  mode = '4p',
   manualSelectedTableCardIds,
 }: ResolveCardPlayParams): PlayResolutionResult {
-  const team: TeamId = getTeamForSeat(seat);
+  const team: TeamId = getTeamForSeat(seat, mode);
   const fullLadder = computeTableLadder(tableCards, card.value);
 
   // Caso especial de Contra-caída / Caída Corrida cuando el jugador inmediatamente anterior

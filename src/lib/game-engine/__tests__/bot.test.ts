@@ -22,44 +22,48 @@ function createSeededRng(seed = 99): () => number {
 }
 
 describe('Bots de Caída (Sifrino, UNELLEZ, Tío Maracucho, Gocho)', () => {
-  it('los 4 niveles completan un mazo entero de 40 cartas sin errores', () => {
+  it('los 4 niveles completan mazos enteros de 40 cartas en 2p y 3p sin errores', () => {
     const rng = createSeededRng(101);
 
-    for (const difficulty of BOT_DIFFICULTIES) {
-      let state = createInitialMatch({
-        mode: '2p',
-        dealerSeat: 0,
-        settings: { playStyle: 'automatic', targetScore: 100 },
-        rng,
-      });
+    for (const mode of ['2p', '3p'] as const) {
+      for (const difficulty of BOT_DIFFICULTIES) {
+        let state = createInitialMatch({
+          mode,
+          dealerSeat: 0,
+          settings: { playStyle: 'automatic', targetScore: 100 },
+          rng,
+        });
 
-      const dir = decideBotEchado(difficulty, rng);
-      state = applyEchado(state, { direction: dir, rng });
+        const dir = decideBotEchado(difficulty, rng);
+        state = applyEchado(state, { direction: dir, rng });
 
-      while (state.phase === 'cantos' || state.phase === 'playing') {
-        if (state.phase === 'cantos') {
-          const seat = state.cantoTurnSeat;
-          const canto = decideBotCanto(state, seat, difficulty, rng);
-          state = applyCantoDeclaration(state, {
-            seat,
-            action: canto.action,
-            declaredType: canto.declaredType,
-          });
-        } else if (state.phase === 'playing') {
-          const seat = state.currentTurnSeat;
-          const play = decideBotPlay(state, seat, difficulty, rng);
-          state = applyPlayCard(state, {
-            seat,
-            cardId: play.cardId,
-            manualSelectedTableCardIds: play.manualSelectedTableCardIds,
-          });
+        while (state.phase === 'cantos' || state.phase === 'playing') {
+          if (state.phase === 'cantos') {
+            const seat = state.cantoTurnSeat;
+            const canto = decideBotCanto(state, seat, difficulty, rng);
+            state = applyCantoDeclaration(state, {
+              seat,
+              action: canto.action,
+              declaredType: canto.declaredType,
+            });
+          } else if (state.phase === 'playing') {
+            const seat = state.currentTurnSeat;
+            const play = decideBotPlay(state, seat, difficulty, rng);
+            state = applyPlayCard(state, {
+              seat,
+              cardId: play.cardId,
+              manualSelectedTableCardIds: play.manualSelectedTableCardIds,
+            });
+          }
         }
-      }
 
-      expect(state.phase === 'round_end').toBe(true);
-      expect(
-        state.capturedCards.A.length + state.capturedCards.B.length
-      ).toBe(40);
+        expect(state.phase === 'round_end').toBe(true);
+        expect(
+          state.capturedCards.A.length +
+            state.capturedCards.B.length +
+            state.capturedCards.C.length
+        ).toBe(40);
+      }
     }
   });
 

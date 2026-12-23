@@ -12,13 +12,13 @@ export interface Card {
   readonly value: CardValue;
 }
 
-export const PLAYER_MODES = ['2p', '4p'] as const;
+export const PLAYER_MODES = ['2p', '3p', '4p'] as const;
 export type PlayerCountMode = (typeof PLAYER_MODES)[number];
 
 export const PLAY_STYLES = ['automatic', 'manual'] as const;
 export type PlayStyleMode = (typeof PLAY_STYLES)[number];
 
-export const TEAMS = ['A', 'B'] as const;
+export const TEAMS = ['A', 'B', 'C'] as const;
 export type TeamId = (typeof TEAMS)[number];
 
 export type SeatIndex = 0 | 1 | 2 | 3;

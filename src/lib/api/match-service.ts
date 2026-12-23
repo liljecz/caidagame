@@ -114,7 +114,14 @@ export const RoomSettingsPatchSchema = z
 export const CreateRoomSchema = z.object({
   nickname: z.string().trim().min(1).max(24),
   mode: z.enum(PLAYER_MODES).default('2p'),
+  isPublic: z.boolean().optional(),
   settings: RoomSettingsPatchSchema.optional(),
+});
+
+export const MatchmakingFindSchema = z.object({
+  nickname: z.string().trim().min(1).max(24),
+  mode: z.enum(PLAYER_MODES).default('2p'),
+  playStyle: z.enum(PLAY_STYLES).default('automatic'),
 });
 
 export const JoinRoomSchema = z.object({
@@ -331,6 +338,44 @@ export async function persistMatchStateAndBroadcast(params: {
       .from('rooms')
       .update({ status: 'finished' })
       .eq('id', room.id);
+
+    // Actualizar tabla global de puntajes por jugador (tolerante si migración 002 aún no se aplicó)
+    if (nextState.winnerTeam) {
+      try {
+        const userIds = players.map((p) => p.user_id);
+        const { data: existingRows } = await admin
+          .from('player_stats')
+          .select('*')
+          .in('user_id', userIds);
+
+        const existingMap = new Map(
+          (existingRows ?? []).map((row) => [row.user_id, row])
+        );
+
+        const upserts = players.map((p) => {
+          const prev = existingMap.get(p.user_id);
+          const won = p.team === nextState.winnerTeam;
+          const teamPts = nextState.scores[p.team] ?? 0;
+          const prevRating = prev?.rating ?? 1000;
+          const deltaRating = won ? 25 : -8;
+
+          return {
+            user_id: p.user_id,
+            nickname: p.nickname,
+            matches_played: (prev?.matches_played ?? 0) + 1,
+            matches_won: (prev?.matches_won ?? 0) + (won ? 1 : 0),
+            total_points_scored: (prev?.total_points_scored ?? 0) + teamPts,
+            rating: Math.max(800, prevRating + deltaRating),
+          };
+        });
+
+        await admin
+          .from('player_stats')
+          .upsert(upserts, { onConflict: 'user_id' });
+      } catch {
+        // Ignorar silenciosamente si la tabla player_stats aún no existe en BD
+      }
+    }
   } else if (nextState.phase !== 'game_over') {
     await admin
       .from('rooms')

@@ -1,8 +1,9 @@
-const CACHE_NAME = 'caida-ve-offline-v2';
+const CACHE_NAME = 'caida-ve-offline-v3';
 
 const PRECACHE_URLS = [
   '/',
   '/solo',
+  '/tutorial',
   '/privacidad',
   '/terminos',
   '/reglas',

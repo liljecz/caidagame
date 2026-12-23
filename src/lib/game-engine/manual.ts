@@ -11,19 +11,24 @@ import type {
   MatchState,
   PendingPointAward,
   PiedrasPalitosTeamBreakdown,
+  PlayerCountMode,
   PointAwardReason,
   SeatIndex,
   TeamId,
 } from './types';
 import { evaluateWinnerTeam } from './scoring';
 
-export function createInitialManualState(targetScore: number): ManualModeState {
+export function createInitialManualState(
+  targetScore: number,
+  mode: PlayerCountMode = '2p'
+): ManualModeState {
+  const teamMultiplier = mode === '3p' ? 3 : 2;
   return {
     unclaimedAwards: [],
     forgottenTableCards: [],
     echadoHasUnclaimedDuplicates: false,
     malDanAvailableForTeam: null,
-    potRemainingPiedras: targetScore * 2,
+    potRemainingPiedras: targetScore * teamMultiplier,
   };
 }
 
@@ -149,7 +154,7 @@ export function claimPiedrasFromTable(
   seat: SeatIndex,
   requestedPoints: number
 ): ClaimPiedrasResult {
-  const team = getTeamForSeat(seat);
+  const team = getTeamForSeat(seat, state.mode);
   const available = getAvailableUnclaimedPoints(state.manual, team);
 
   if (state.settings.playStyle !== 'manual') {
@@ -197,6 +202,7 @@ export function claimPiedrasFromTable(
     settings: state.settings,
     isEndOfDeck,
     latestScoringTeam: team,
+    mode: state.mode,
   });
 
   const nextState: MatchState = {
@@ -277,7 +283,7 @@ export function stealForgottenTableCards(
     };
   }
 
-  const stealerTeam = getTeamForSeat(stealerSeat);
+  const stealerTeam = getTeamForSeat(stealerSeat, state.mode);
   const stolenCards = stealableEntries.map((e) => e.card);
   const stolenIds = new Set(stolenCards.map((c) => c.id));
 

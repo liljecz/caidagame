@@ -277,9 +277,10 @@ export function createPlayerCantoDeclaration(params: {
   readonly action: 'pass' | 'declare';
   readonly declaredType?: DeclarableCantoInput | null;
   readonly settings: RoomSettings;
+  readonly mode?: PlayerCountMode;
 }): PlayerCantoDeclaration {
-  const { seat, hand, action, declaredType, settings } = params;
-  const team = getTeamForSeat(seat);
+  const { seat, hand, action, declaredType, settings, mode = '4p' } = params;
+  const team = getTeamForSeat(seat, mode);
 
   if (settings.playStyle === 'automatic') {
     const best = detectBestCanto(hand, settings);

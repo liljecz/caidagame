@@ -9,19 +9,22 @@ interface SpanishCardProps {
   readonly faceDown?: boolean;
   readonly size?: 'xs' | 'sm' | 'md' | 'lg';
   readonly selected?: boolean;
+  readonly shadedForCapture?: boolean;
   readonly highlighted?: boolean;
   readonly stealable?: boolean;
   readonly disabled?: boolean;
   readonly entryFrom?: { readonly x?: number; readonly y?: number; readonly rotate?: number };
   readonly onClick?: () => void;
+  readonly onMouseEnter?: () => void;
+  readonly onMouseLeave?: () => void;
   readonly layoutId?: string;
 }
 
 const SIZE_CLASSES: Record<NonNullable<SpanishCardProps['size']>, string> = {
-  xs: 'w-11 h-[70px]',
-  sm: 'w-16 h-[102px]',
-  md: 'w-[84px] h-[130px] sm:w-24 sm:h-[150px]',
-  lg: 'w-24 h-[150px] sm:w-[112px] sm:h-[174px]',
+  xs: 'w-10 h-[64px] sm:w-11 sm:h-[70px]',
+  sm: 'w-14 h-[90px] sm:w-16 sm:h-[102px]',
+  md: 'w-[68px] h-[104px] sm:w-24 sm:h-[150px]',
+  lg: 'w-[82px] h-[124px] sm:w-[110px] sm:h-[170px]',
 };
 
 const SUIT_META: Record<
@@ -443,11 +446,14 @@ export const SpanishCard = memo(function SpanishCard({
   faceDown = false,
   size = 'md',
   selected = false,
+  shadedForCapture = false,
   highlighted = false,
   stealable = false,
   disabled = false,
   entryFrom,
   onClick,
+  onMouseEnter,
+  onMouseLeave,
   layoutId,
 }: SpanishCardProps) {
   const interactive = Boolean(onClick) && !disabled;
@@ -504,14 +510,16 @@ export const SpanishCard = memo(function SpanishCard({
       animate={{
         opacity: 1,
         x: 0,
-        y: selected ? -12 : 0,
+        y: selected || shadedForCapture ? -10 : 0,
         rotate: 0,
-        scale: selected ? 1.05 : 1,
+        scale: selected || shadedForCapture ? 1.04 : 1,
       }}
-      exit={{ opacity: 0, scale: 0.72, y: -18, transition: { duration: 0.16 } }}
+      exit={{ opacity: 0, scale: 0.65, y: -32, transition: { duration: 0.28, ease: 'easeIn' } }}
       whileHover={interactive ? { y: selected ? -14 : -8, scale: 1.04 } : undefined}
       whileTap={interactive ? { scale: 0.95 } : undefined}
-      transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+      transition={{ type: 'spring', stiffness: 340, damping: 26 }}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       className="relative"
     >
       <button
@@ -519,9 +527,9 @@ export const SpanishCard = memo(function SpanishCard({
         disabled={!interactive}
         onClick={interactive ? onClick : undefined}
         aria-label={`${card.value} de ${meta.label}`}
-        className={`group relative flex flex-col justify-between overflow-hidden rounded-lg border bg-[linear-gradient(160deg,#FFFDF7_0%,#FBF3DC_60%,#F3E5C0_100%)] p-2 text-left card-ivory-shadow transition-shadow ${SIZE_CLASSES[size]} ${
-          selected
-            ? 'border-2 border-amber-400 ring-3 ring-amber-300/80 shadow-amber-500/40'
+        className={`group relative flex flex-col justify-between overflow-hidden rounded-lg border bg-[linear-gradient(160deg,#FFFDF7_0%,#FBF3DC_60%,#F3E5C0_100%)] p-2 text-left card-ivory-shadow transition-all ${SIZE_CLASSES[size]} ${
+          selected || shadedForCapture
+            ? 'border-2 border-[#D9A438] ring-3 ring-[#D9A438]/80 shadow-lg shadow-black/50'
             : stealable
               ? 'border-2 border-rose-500 ring-3 ring-rose-400/85 animate-pulse'
               : highlighted
@@ -529,6 +537,13 @@ export const SpanishCard = memo(function SpanishCard({
                 : 'border-stone-400/90'
         } ${interactive ? 'cursor-pointer' : 'cursor-default'}`}
       >
+        {/* Sombreado táctil para cartas marcadas/previsualizadas para recoger de la mesa */}
+        {selected || shadedForCapture ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-20 bg-[#0A2619]/38 ring-inset ring-2 ring-[#D9A438]/70 transition-opacity"
+          />
+        ) : null}
         {/* Marco interior con Las Pintas tradicionales */}
         <PintaFrame breaks={meta.pintaBreaks} />
 
@@ -552,7 +567,13 @@ export const SpanishCard = memo(function SpanishCard({
         </div>
       </button>
 
-      {highlighted && !stealable ? (
+      {selected || shadedForCapture ? (
+        <span className="pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#F3D999] bg-[#191106] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#F3D999] shadow">
+          Tomar
+        </span>
+      ) : null}
+
+      {highlighted && !stealable && !selected && !shadedForCapture ? (
         <span className="pointer-events-none absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-300/60 bg-emerald-700 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-50 shadow">
           Última
         </span>

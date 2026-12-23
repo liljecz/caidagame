@@ -13,6 +13,7 @@ interface TableCharacterProps {
   readonly isDealer?: boolean;
   readonly isDealingNow?: boolean;
   readonly isActiveTurn?: boolean;
+  readonly selectingCardNow?: boolean;
   readonly cardCount?: number;
   readonly spokenAnnouncement?: string | null;
   readonly celebratingCaida?: boolean;
@@ -134,11 +135,30 @@ export const TableCharacter = memo(function TableCharacter({
   isDealer = false,
   isDealingNow = false,
   isActiveTurn = false,
+  selectingCardNow = false,
   cardCount = 0,
   spokenAnnouncement = null,
   celebratingCaida = false,
   compact = false,
 }: TableCharacterProps) {
+  const teamBorderClass =
+    team === 'A'
+      ? 'border-amber-400/70'
+      : team === 'B'
+        ? 'border-sky-400/70'
+        : 'border-emerald-400/70';
+  const teamDotClass =
+    team === 'A'
+      ? 'bg-amber-400'
+      : team === 'B'
+        ? 'bg-sky-400'
+        : 'bg-emerald-400';
+  const teamBadgeClass =
+    team === 'A'
+      ? 'bg-amber-400/20 text-amber-200'
+      : team === 'B'
+        ? 'bg-sky-400/20 text-sky-200'
+        : 'bg-emerald-400/20 text-emerald-200';
   return (
     <div className="relative flex items-center gap-2.5 select-none">
       {/* Globo de diálogo animado cuando el personaje canta o anuncia acción */}
@@ -177,12 +197,10 @@ export const TableCharacter = memo(function TableCharacter({
         className="relative shrink-0"
       >
         <div
-          className={`${compact ? 'h-12 w-12' : 'h-14 w-14 sm:h-16 sm:w-16'} overflow-hidden rounded-full border-2 shadow-lg transition ${
+          className={`${compact ? 'h-10 w-10 sm:h-12 sm:w-12' : 'h-13 w-13 sm:h-16 sm:w-16'} overflow-hidden rounded-full border-2 shadow-lg transition ${
             isActiveTurn
               ? 'border-amber-300 ring-4 ring-amber-400/45 shadow-amber-400/40'
-              : team === 'A'
-                ? 'border-amber-400/70'
-                : 'border-sky-400/70'
+              : teamBorderClass
           }`}
         >
           <CharacterPortraitSvg seat={seat} isDealingNow={isDealingNow} />
@@ -212,11 +230,9 @@ export const TableCharacter = memo(function TableCharacter({
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
           <span
-            className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-              team === 'A' ? 'bg-amber-400' : 'bg-sky-400'
-            }`}
+            className={`inline-block h-2 w-2 shrink-0 rounded-full ${teamDotClass}`}
           />
-          <span className="truncate text-xs sm:text-sm font-extrabold text-amber-50 max-w-[105px] sm:max-w-[130px]">
+          <span className="truncate text-xs sm:text-sm font-extrabold text-amber-50 max-w-[165px] sm:max-w-[210px]">
             {nickname}
             {isMe ? ' (Tú)' : ''}
           </span>
@@ -224,13 +240,9 @@ export const TableCharacter = memo(function TableCharacter({
 
         <div className="mt-0.5 flex items-center gap-1">
           <span
-            className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
-              team === 'A'
-                ? 'bg-amber-400/20 text-amber-200'
-                : 'bg-sky-400/20 text-sky-200'
-            }`}
+            className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${teamBadgeClass}`}
           >
-            Eq. {team}
+            {team}
           </span>
           {isDealer ? (
             <span className="rounded bg-gradient-to-r from-amber-500 to-yellow-400 px-1.5 py-0.5 text-[9px] font-black uppercase text-[#1E1305]">
@@ -240,17 +252,25 @@ export const TableCharacter = memo(function TableCharacter({
         </div>
       </div>
 
-      {/* Abanico de cartas en mano para los demás jugadores */}
+      {/* Abanico de cartas en mano para los demás jugadores (con carta sobresaliendo cuando está eligiendo) */}
       {!isMe && cardCount > 0 ? (
         <div className="ml-1 flex items-center -space-x-7 scale-[0.65] origin-left">
-          {Array.from({ length: cardCount }).map((_, idx) => (
-            <div
-              key={`fan-${seat}-${idx}`}
-              style={{ transform: `rotate(${(idx - 1) * 10}deg)` }}
-            >
-              <SpanishCard faceDown size="xs" />
-            </div>
-          ))}
+          {Array.from({ length: cardCount }).map((_, idx) => {
+            const isPickedCard = selectingCardNow && idx === cardCount - 1;
+            return (
+              <motion.div
+                key={`fan-${seat}-${idx}`}
+                animate={
+                  isPickedCard
+                    ? { y: -18, x: 6, scale: 1.14, rotate: 4 }
+                    : { y: 0, x: 0, scale: 1, rotate: (idx - 1) * 10 }
+                }
+                transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+              >
+                <SpanishCard faceDown size="xs" />
+              </motion.div>
+            );
+          })}
         </div>
       ) : null}
     </div>

@@ -15,9 +15,15 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { getPlayerCount, type RoomSettings, type SeatIndex } from '@/lib/game-engine';
+import {
+  getPlayerCount,
+  getTeamForSeat,
+  type RoomSettings,
+  type SeatIndex,
+} from '@/lib/game-engine';
 import type { RoomPlayerRow, RoomRow } from '@/lib/supabase';
 import { TableCharacter } from '@/components/game/TableCharacter';
+import { FullscreenButton, tryEnterFullscreen } from '@/components/ui/FullscreenButton';
 
 interface RoomLobbyProps {
   readonly room: RoomRow;
@@ -117,6 +123,7 @@ export function RoomLobby({
   }
 
   async function handleStartGame() {
+    void tryEnterFullscreen();
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -135,53 +142,57 @@ export function RoomLobby({
     }
   }
 
-  const seats: SeatIndex[] = maxPlayers === 2 ? [0, 1] : [0, 1, 2, 3];
+  const seats: SeatIndex[] =
+    maxPlayers === 2 ? [0, 1] : maxPlayers === 3 ? [0, 1, 2] : [0, 1, 2, 3];
+  const modeTitle =
+    room.mode === '2p'
+      ? 'Mano a mano (1 vs 1)'
+      : room.mode === '3p'
+        ? 'Tres jugadores (1 vs 1 vs 1)'
+        : 'Parejas (2 vs 2)';
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center px-4 py-8">
-      <div className="mahogany-frame rounded-3xl border border-amber-400/25 bg-[#122D21]/92 p-5 sm:p-7 backdrop-blur-md space-y-6">
+    <div className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-4 py-8">
+      <div className="mahogany-frame rounded-2xl border border-[#254636] bg-[#0E2319] p-5 sm:p-6 space-y-5">
         {/* Cabecera de Sala */}
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-xs font-bold text-amber-300 border border-amber-400/30">
-                {room.settings.playStyle === 'manual'
-                  ? 'Modo Tradicional (Piedras y Palitos)'
-                  : 'Modo Dinámico Automático'}
-              </span>
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-200 border border-emerald-400/25">
-                {room.mode === '2p' ? '1 vs 1' : '2 vs 2 Parejas'}
-              </span>
-            </div>
-            <h1 className="mt-2 font-display text-3xl font-black text-amber-50">
-              Mesa <span className="font-mono tracking-widest text-amber-300">{room.code}</span>
+            <p className="text-xs font-medium text-[#95B3A3]">
+              {modeTitle} ·{' '}
+              {room.settings.playStyle === 'manual'
+                ? 'Reglamento tradicional'
+                : 'Reglamento dinámico'}
+            </p>
+            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#F7F1E3]">
+              Mesa <span className="font-mono tracking-widest text-[#D9A438]">{room.code}</span>
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <FullscreenButton />
             <button
               type="button"
               onClick={handleCopyLink}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-400/10 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-400/20 cursor-pointer"
+              className="min-h-10 inline-flex items-center gap-1.5 rounded-xl border border-[#2E5441] bg-[#143023] px-3 py-2 text-xs font-semibold text-[#F7F1E3] hover:bg-[#1B3E2E] cursor-pointer"
             >
-              {copied ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}
-              {copied ? 'Copiado' : 'Copiar link'}
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copiado' : 'Copiar enlace'}
             </button>
             <button
               type="button"
               onClick={handleShareWhatsApp}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 cursor-pointer"
+              className="min-h-10 inline-flex items-center gap-1.5 rounded-xl border border-[#2E5441] bg-[#143023] px-3 py-2 text-xs font-semibold text-[#F7F1E3] hover:bg-[#1B3E2E] cursor-pointer"
             >
-              <Share2 className="h-4 w-4" />
+              <Share2 className="h-3.5 w-3.5" />
               WhatsApp
             </button>
             {isHost ? (
               <button
                 type="button"
                 onClick={() => setShowSettings(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200/20 bg-white/5 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-white/10 cursor-pointer"
+                className="min-h-10 inline-flex items-center gap-1.5 rounded-xl border border-[#2E5441] bg-[#0A1A12] px-3 py-2 text-xs font-semibold text-[#DCE8E1] hover:bg-[#143023] cursor-pointer"
               >
-                <Settings2 className="h-4 w-4" />
+                <Settings2 className="h-3.5 w-3.5" />
                 Reglas
               </button>
             ) : null}
@@ -193,7 +204,15 @@ export function RoomLobby({
           {seats.map((seat) => {
             const occupant = players.find((p) => p.seat === seat);
             const isOnline = occupant ? onlineUserIds.has(occupant.user_id) : false;
-            const teamLabel = seat % 2 === 0 ? 'Equipo A' : 'Equipo B';
+            const seatTeam = occupant?.team ?? getTeamForSeat(seat, room.mode);
+            const teamLabel =
+              room.mode === '4p' ? `Equipo ${seatTeam}` : `Jugador ${seatTeam}`;
+            const teamColor =
+              seatTeam === 'A'
+                ? 'text-amber-300'
+                : seatTeam === 'B'
+                  ? 'text-sky-300'
+                  : 'text-emerald-300';
 
             return (
               <div
@@ -207,7 +226,7 @@ export function RoomLobby({
                 }`}
               >
                 <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider">
-                  <span className={seat % 2 === 0 ? 'text-amber-300' : 'text-sky-300'}>
+                  <span className={teamColor}>
                     Asiento {seat + 1} · {teamLabel}
                   </span>
                   {occupant ? (
@@ -304,12 +323,12 @@ export function RoomLobby({
               type="button"
               disabled={busy || !allReady}
               onClick={handleStartGame}
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 px-5 py-3 text-sm font-extrabold text-[#1E1305] shadow-lg shadow-amber-500/25 transition hover:brightness-105 disabled:opacity-45 cursor-pointer"
+              className="btn-brass flex-1 min-h-12 inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-45 cursor-pointer"
             >
               <Play className="h-4 w-4 fill-current" />
               {allReady
-                ? 'Iniciar Partida'
-                : `Esperando (${players.length}/${maxPlayers} listos)`}
+                ? 'Repartir cartas'
+                : `Esperando jugadores (${players.length}/${maxPlayers})`}
             </button>
           ) : (
             <div className="flex-1 flex items-center justify-center rounded-2xl border border-emerald-200/15 bg-black/20 px-4 py-3 text-xs font-semibold text-emerald-100/75">

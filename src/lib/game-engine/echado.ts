@@ -116,7 +116,7 @@ export function executeEchado({
     isMalEchada && settings.enableMalDanBonus ? 1 : 0;
 
   const manoSeat = getNextSeat(dealerSeat, mode);
-  const awardedTeam = getTeamForSeat(manoSeat);
+  const awardedTeam = getTeamForSeat(manoSeat, mode);
 
   return {
     direction,
